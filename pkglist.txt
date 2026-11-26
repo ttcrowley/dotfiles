@@ -9,6 +9,7 @@ bat
 breeze
 brightnessctl
 btop
+calf
 cava
 cliphist
 discord
@@ -24,6 +25,8 @@ git
 github-cli
 gnome-keyring
 gnome-themes-extra
+gpu-screen-recorder
+gpu-screen-recorder-ui
 grub
 gst-libav
 gst-plugin-pipewire
@@ -52,6 +55,7 @@ linux-headers
 lsd
 lsp-plugins
 ly
+mda.lv2
 meson
 nano
 neovim
@@ -98,6 +102,7 @@ xdg-desktop-portal-hyprland
 xdg-user-dirs-gtk
 yazi
 yt-dlp
+zam-plugins-lv2
 zip
 zoxide
 zram-generator
