@@ -64,6 +64,9 @@ Item {
     SlidePopup {
         id: popup
         anchorItem: root
+        // Keep the bar on screen while this popup is open (auto-hide)
+        onOpenChanged: BarVisibility.holdCount += open ? 1 : -1
+        Component.onDestruction: if (open) BarVisibility.holdCount -= 1
         barWindow: root.QsWindow.window
         contentWidth: 280
         contentHeight: cal.implicitHeight + 2 * padding

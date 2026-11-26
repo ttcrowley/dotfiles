@@ -51,6 +51,9 @@ hl.on("hyprland.start", function ()
    hl.exec_cmd("/usr/lib/polkit-kde-authentication-agent-1")
    hl.exec_cmd("wl-paste --type text --watch cliphist store")
    hl.exec_cmd("wl-paste --type image --watch cliphist store")
+
+   --easyeffects
+   hl.exec_cmd("easyeffects")
    
 --Quicksheel
    hl.exec_cmd("qs")
@@ -117,14 +120,15 @@ hl.env("HYPRSHOT_DIR=$HOME", "/home/crowley/Imagens/Screenshots")
 -- Refer to https://wiki.hypr.land/Configuring/Basics/Variables/
 hl.config({
     general = {
-        gaps_in  = 2,
-        gaps_out = 10,
+        gaps_in  = 0,
+        gaps_out = 0,
 
         border_size = 3,
 
         col = {
-            active_border   = { colors = {"#A4A4A4"}},
-            inactive_border = "rgba(44, 44, 44, 1)"
+           --  active_border   = { colors = {"#A4A4A4"}},
+           --  inactive_border = "rgba(44, 44, 44, 1)"
+	   pcall(require, "theme-colors")
         },
 
         -- Set to true to enable resizing windows by clicking and dragging on borders and gaps
@@ -317,7 +321,7 @@ hl.bind(mainMod .. " + G", hl.dsp.exec_cmd(games))
 
 -- hyprshot
 --hl.bind(" + PRINT", hl.dsp.exec_cmd("hyprshot -m output"))
-hl.bind(" + PRINT", hl.dsp.exec_cmd("qs -p /home/crowley/.config/quickshell/dock ipc call dock utils"))
+hl.bind(" + PRINT", hl.dsp.exec_cmd("qs -p ~/.config/quickshell/dock ipc call dock shot"))
 
 -- maximixar - fullscreen
 hl.bind(mainMod .. "+ SPACE", hl.dsp.window.fullscreen({mode = "maximized", action = "toggle"}))
@@ -328,6 +332,11 @@ hl.bind(mainMod .. " + V", hl.dsp.exec_cmd("qs -p /home/crowley/.config/quickshe
 
 --dock
 hl.bind(mainMod .. "+ d", hl.dsp.exec_cmd("qs -p /home/crowley/.config/quickshell/dock ipc call dock toggle"))
+
+hl.bind(mainMod .. " + u", hl.dsp.exec_cmd("qs -p ~/.config/quickshell/dock ipc call dock utils"))
+
+-- bar call hide
+hl.bind(mainMod .. "+ p", hl.dsp.exec_cmd("qs ipc call bar togglePin"))
 
 --app launcher call
 hl.bind(mainMod .. "+ q", hl.dsp.exec_cmd("qs -p ~/.config/quickshell/dock ipc call dock launcher"))

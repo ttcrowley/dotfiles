@@ -4,6 +4,7 @@ import QtQuick
 
 // Gear button with a tray, same layout as PowerMenu:
 //   Vertical/Horizontal bar  switch the bar orientation (was OrientationButton)
+//   Pin / Auto-hide bar      keep the bar permanent, or hide it until hovered
 //   Light/Dark theme         flip Theme.dark (bar and dock follow)
 //   Restart shell            kill every Quickshell instance and start a fresh one
 //   Open config              Yazi (in kitty) on the Quickshell config folder
@@ -155,6 +156,13 @@ Item {
                     glyph: Theme.dark ? "\uf185" : "\uf186"
                     label: Theme.dark ? "Light theme" : "Dark theme"
                     onTriggered: Theme.toggle()
+                }
+                Entry {
+                    // Pinned = permanent bar. Says where a click takes you.
+                    glyph: "\uf08d"
+                    label: BarVisibility.pinned ? "Auto-hide bar" : "Pin bar"
+                    tint: BarVisibility.pinned ? Theme.accent : Theme.fg
+                    onTriggered: BarVisibility.toggle()
                 }
                 Entry {
                     glyph: "\uf01e"; label: "Restart shell"

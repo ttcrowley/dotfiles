@@ -8,6 +8,12 @@ ShellRoot {
         Bar {}
     }
 
+    // Invisible edge strip that brings the auto-hidden bar back
+    Variants {
+        model: Quickshell.screens
+        BarTrigger {}
+    }
+
     // Native notification daemon (replaces dunst).
     // DND is on only while a Pomodoro focus session is running.
     Notifications {
@@ -32,6 +38,10 @@ ShellRoot {
         function toggle(): void     { BarState.toggle() }
         function vertical(): void   { BarState.setVertical() }
         function horizontal(): void { BarState.setHorizontal() }
+        // Auto-hide:  qs ipc call bar pin | unpin | togglePin
+        function pin(): void        { BarVisibility.setPinned(true) }
+        function unpin(): void      { BarVisibility.setPinned(false) }
+        function togglePin(): void  { BarVisibility.toggle() }
     }
 
     // Theme switch (bar and dock both follow):

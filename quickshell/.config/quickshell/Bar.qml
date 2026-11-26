@@ -17,11 +17,36 @@ PanelWindow {
         right: !bar.vertical
         bottom: bar.vertical
     }
+    // ── Auto-hide ──────────────────────────────────────────
+    // `slide` goes 0 (fully shown) .. 1 (fully off-screen). It pushes the bar out
+    // past its screen edge by animating the layer-shell margin.
+    readonly property bool hovering: barHover.hovered || BarVisibility.edgeHovered
+    readonly property bool wantShown:
+        BarVisibility.pinned || hovering || BarVisibility.holdCount > 0
+    property bool revealed: BarVisibility.pinned
+    property real slide: revealed ? 0 : 1
+    Behavior on slide { NumberAnimation { duration: Theme.animMed; easing.type: Easing.OutCubic } }
+
+    onWantShownChanged: {
+        if (wantShown) { hideTimer.stop(); revealed = true }
+        else hideTimer.restart()
+    }
+    // Small grace period so brushing past the edge doesn't make it flicker
+    Timer { id: hideTimer; interval: 500; onTriggered: bar.revealed = false }
+
+    // Unmapped once fully hidden.
+    // Always reserves space (Auto): the reserved strip is the bar's size plus its edge
+    // margin, so it shrinks to 0 as the bar slides out and windows are pushed
+    // aside instead of being covered, same as when pinned.
+    visible: BarVisibility.pinned || revealed || slide < 1
+    exclusionMode: ExclusionMode.Auto
+
     margins {
-        top: 6
-        left: bar.vertical ? 6 : 0
+        top: bar.vertical ? 6 : Math.round(6 - bar.slide * (34 + 6))
+        left: bar.vertical ? Math.round(6 - bar.slide * (40 + 6)) : 0
         bottom: bar.vertical ? 6 : 0
     }
+
     // Explicit size on both axes. (Requesting 0 and letting the compositor
     // stretch the surface did not re-apply when switching back to horizontal.)
     // Vertical height = screen height minus the 6px top + 6px bottom margins.
@@ -39,6 +64,7 @@ PanelWindow {
 
     Item {
         anchors.fill: parent
+        HoverHandler { id: barHover }
 
         // ── Start: top (vertical) / left (horizontal) ──
         Group {
@@ -61,6 +87,7 @@ PanelWindow {
             y: (parent.height - height) / 2
         }
 
+
         PomodoroWidget {
             // Right of the clock (horizontal) / below it (vertical)
             x: bar.vertical ? (parent.width - width) / 2 : clock.x + clock.width + 12
@@ -79,7 +106,8 @@ PanelWindow {
             x: bar.vertical ? (parent.width - width) / 2 : parent.width - width - 12
             y: bar.vertical ? parent.height - height - 12 : (parent.height - height) / 2
 
-            Stats {}
+	    Tray {}
+	    Stats {}
             Volume {}
             Network {}
             ExtraButtons {}

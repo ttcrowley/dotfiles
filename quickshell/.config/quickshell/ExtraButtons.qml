@@ -28,6 +28,11 @@ Item {
     // is expected to be elsewhere then.
     readonly property bool busy: configMenu.open || NotifState.historyOpen
 
+    // While a popup of the drawer is open the mouse is on an overlay, not on the
+    // bar: tell the auto-hide logic to keep the bar on screen.
+    onBusyChanged: BarVisibility.holdCount += busy ? 1 : -1
+    Component.onDestruction: if (busy) BarVisibility.holdCount -= 1
+
     HoverHandler { id: hover }
 
     Timer {

@@ -162,7 +162,10 @@ Item {
             return mapToItem(root.parent, ev.x, ev.y).x;
         }
 
-        onEntered: root.hoverMoved(mapToItem(root.parent, mouseX, mouseY).x)
+        onEntered: {
+            root.hoverMoved(mapToItem(root.parent, mouseX, mouseY).x);
+            if (root.tipEnabled && root.present && !root.lifted) DockSound.hover();
+        }
         onExited: root.hoverLeft()
 
         onPressed: ev => {

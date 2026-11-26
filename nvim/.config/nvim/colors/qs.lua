@@ -7,9 +7,9 @@ vim.o.termguicolors = true
 vim.o.background = "dark"
 
 local c = {
-  bg = "#0C0C0C", surface = "#2C2C2C", border = "#4E4E4E", dim = "#747474",
-  muted = "#A4A4A4", fg = "#DFDFDF", accent = "#FFFFFF",
-  red = "#C78A8E", green = "#8FB996", yellow = "#C2B67E", cyan = "#7FB8BF",
+  bg = "#E9E9E9", surface = "#D6D6D6", border = "#B5B5B5", dim = "#6B6B6B",
+  muted = "#555555", fg = "#1C1C1C", accent = "#0F0F0F",
+  red = "#AF3029", green = "#66800B", yellow = "#8E6B01", cyan = "#24837B",
 }
 local function hl(group, opts) vim.api.nvim_set_hl(0, group, opts) end
 

@@ -40,6 +40,8 @@ Item {
 
     signal clicked
 
+    signal rightClicked(real centerX)
+
     width: iconSize + 14
     height: iconSize + 20
 
@@ -100,10 +102,17 @@ Item {
         }
     }
 
-    MouseArea {
+        MouseArea {
         id: mouse
         anchors.fill: parent
         hoverEnabled: true
-        onClicked: root.clicked()
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onEntered: if (root.revealed && root.presence > 0.5) DockSound.hover()
+        onClicked: ev => {
+            if (ev.button === Qt.RightButton)
+                root.rightClicked(mapToItem(null, root.width / 2, 0).x);
+            else
+                root.clicked();
+        }
     }
 }

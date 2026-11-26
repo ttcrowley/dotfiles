@@ -20,7 +20,7 @@ Scope {
     property int resultHeight: 44
     property int wheelCooldown: 300    // ms between wheel-driven state changes
 
-    // Screenshot buttons (utils state): window / area / screen -> hyprshot -> Satty -> clipboard.
+    // Screenshot buttons (hidden print state): window / area / screen -> hyprshot -> Satty -> clipboard.
     // The work is done by shot.sh next to this file.
     property string shotScript: Quickshell.env("HOME") + "/.config/quickshell/dock/shot.sh"
     property var shots: [
@@ -39,6 +39,17 @@ Scope {
         Quickshell.execDetached(["sh", shotScript, mode]);
     }
 
+    // system trash
+    property string trashDir: Quickshell.env("HOME") + "/.local/share/Trash/files"
+
+    function openTrash() {
+        Quickshell.execDetached(["kitty", "yazi", trashDir]);
+    }
+
+    function emptyTrash() {
+        Quickshell.execDetached(["gio", "trash", "--empty"]);
+    }
+
     function runUtil(u) {
         if (u.action === "clipboard")
             root.clipboardRequested();
@@ -48,14 +59,14 @@ Scope {
             console.log("dock: utils '" + u.tip + "' has no command yet");
     }
 
-    // mode: 0 = favorites, 1 = search, 2 = utils
+    // mode: 0 = favorites, 1 = search, 2 = utils, 3 = print (hidden)
     signal launchRequested(string screenName, int mode)
 
     // Utils > Clipboard: shell.qml opens the ClipboardMenu
     signal clipboardRequested()
 
     // Separate instance, so address it by path:
-    //   qs -p ~/.config/quickshell/dock ipc call dock toggle | show | hide | launcher | utils
+    //   qs -p ~/.config/quickshell/dock ipc call dock toggle | show | hide | launcher | utils | shot
     IpcHandler {
         target: "dock"
         function toggle(): void { root.forced = !root.forced; }
@@ -67,6 +78,10 @@ Scope {
         }
         function utils(): void {
             root.launchRequested(Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "", 2);
+        }
+        // The hidden print state (window / area / screen)
+        function shot(): void {
+            root.launchRequested(Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "", 3);
         }
     }
 
@@ -81,15 +96,16 @@ Scope {
 
             property bool shown: false
             property bool menuOpen: false
-            property int mode: 0                      // 0 favorites, 1 search, 2 utils
+            property int mode: 0                      // 0 favorites, 1 search, 2 utils, 3 print (hidden)
             property var menuItem: null
+            property var menuCustomRows: null
             property real menuCenterX: 0
             readonly property bool launcherOpen: mode === 1
-            readonly property bool utilsOpen: mode === 2
+            readonly property bool utilsOpen: mode === 2 || mode === 3
             readonly property bool revealed: !root.autoHide || shown || root.forced || launcherOpen || utilsOpen
 
             function setMode(m) {
-                const n = Math.max(0, Math.min(2, m));
+                const n = Math.max(0, Math.min(3, m));
                 if (n === mode) return;
                 menuOpen = false;
                 mode = n;
@@ -207,12 +223,16 @@ Scope {
                     Behavior on topLeftRadius { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                     Behavior on topRightRadius { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
-                    // Mouse wheel over the dock cycles through the states (wheel down = next, loops)
+                    // Mouse wheel over the dock cycles through the states (wheel down = next, loops).
+                    // From the hidden print state, the wheel goes back to utils.
                     WheelHandler {
                         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                         onWheel: ev => {
                             if (wheelGate.running || ev.angleDelta.y === 0) return;
-                            win.setMode((win.mode + (ev.angleDelta.y < 0 ? 1 : 2)) % 3);
+                            if (win.mode === 3)
+                                win.setMode(2);
+                            else
+                                win.setMode((win.mode + (ev.angleDelta.y < 0 ? 1 : 2)) % 3);
                             wheelGate.restart();
                         }
                     }
@@ -227,8 +247,7 @@ Scope {
                         Item {
                             id: pagesBox
                             height: root.iconSize + 20
-                            width: win.mode === 0 ? favPage.implicitWidth
-                                 : (win.mode === 1 ? searchPage.implicitWidth : utilsPage.implicitWidth)
+                            width: [favPage, searchPage, utilsPage, shotPage][win.mode].implicitWidth
 
                             Behavior on width { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
 
@@ -247,6 +266,7 @@ Scope {
                                     interactive: win.mode === 0
 
                                     onMenuRequested: (item, centerX) => {
+                                        win.menuCustomRows = null;
                                         win.menuItem = item;
                                         win.menuCenterX = centerX;
                                         win.menuOpen = true;
@@ -341,70 +361,93 @@ Scope {
                                 }
                             }
 
-                            // ---------- state 2: utils ----------
+                            // ---------- state 2: utils (screenshot / trash / clipboard) ----------
                             DockPage {
                                 id: utilsPage
                                 index: 2
                                 mode: win.mode
                                 implicitWidth: Math.max(utilsRow.implicitWidth, 170)
 
+                                // trash state: re-checked on entering utils and every 2 s while it is open
+                                property bool trashFull: false
+
+                                Timer {
+                                    interval: 2000
+                                    repeat: true
+                                    running: utilsPage.current
+                                    triggeredOnStart: true
+                                    onTriggered: if (!trashProc.running) trashProc.running = true
+                                }
+
+                                Process {
+                                    id: trashProc
+                                    command: ["sh", "-c",
+                                        "[ -n \"$(ls -A \"$1\" 2>/dev/null | head -n1)\" ] && echo full || echo empty",
+                                        "sh", root.trashDir]
+                                    stdout: StdioCollector {
+                                        onStreamFinished: utilsPage.trashFull = text.trim() === "full"
+                                    }
+                                }
+
+                                function trashRows() {
+                                    const r = [{ label: "Open trash", run: () => root.openTrash() }];
+                                    if (trashFull)
+                                        r.push({ sep: true }, {
+                                            label: "Empty trash",
+                                            danger: true,
+                                            run: () => { root.emptyTrash(); utilsPage.trashFull = false; }
+                                        });
+                                    return r;
+                                }
+
                                 Row {
                                     id: utilsRow
                                     anchors.centerIn: parent
                                     spacing: 8
 
-                                    // screenshot: window / area / screen
-                                    Repeater {
-                                        model: root.shots
+                                    // Screenshot: opens the hidden print state
+                                    DockButton {
+                                        iconSize: root.iconSize
+                                        glyph: "\uf030"
+                                        tip: "Screenshot"
+                                        tipEnabled: win.mode === 2
+                                        revealed: win.mode === 2
+                                        revealDelay: 0
+                                        onClicked: win.setMode(3)
+                                    }
 
-                                        DockButton {
-                                            required property var modelData
-                                            required property int index
-                                            iconSize: root.iconSize
-                                            glyph: modelData.glyph
-                                            tip: modelData.tip
-                                            tipEnabled: win.mode === 2
-                                            revealed: win.mode === 2
-                                            revealDelay: index * 45
-                                            onClicked: {
-                                                root.runShot(modelData.mode);
-                                                win.mode = 0;
-                                                win.shown = false;   // slide the dock away before capturing
-                                            }
+                                    DockDividerSlot {
+                                        iconSize: root.iconSize
+                                        revealed: win.mode === 2
+                                        revealDelay: 1 * 45
+                                    }
+
+                                    // Trash
+                                    DockButton {
+                                        iconSize: root.iconSize
+                                        glyph: utilsPage.trashFull ? "\uf1f8" : "\uf014"
+                                        tip: utilsPage.trashFull ? "Trash" : "Trash (empty)"
+                                        tipEnabled: win.mode === 2 && !win.menuOpen
+                                        revealed: win.mode === 2
+                                        revealDelay: 2 * 45
+                                        onClicked: {
+                                            root.openTrash();
+                                            win.mode = 0;
+                                        }
+                                        onRightClicked: centerX => {
+                                            win.menuCustomRows = utilsPage.trashRows();
+                                            win.menuCenterX = centerX;
+                                            win.menuOpen = true;
                                         }
                                     }
 
-                                    // Divider — grows from the middle as part of the cascade
-                                    Item {
-                                        id: dividerSlot
-                                        width: 9
-                                        height: root.iconSize + 20
-
-                                        property bool _shown: false
-                                        readonly property bool shown: win.mode === 2
-                                        onShownChanged: {
-                                            if (shown) dividerTimer.restart();
-                                            else { dividerTimer.stop(); _shown = false; }
-                                        }
-
-                                        Timer {
-                                            id: dividerTimer
-                                            interval: 135   // 3 shots × 45 ms
-                                            onTriggered: dividerSlot._shown = dividerSlot.shown
-                                        }
-
-                                        Rectangle {
-                                            anchors.horizontalCenter: parent.horizontalCenter
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            width: 1
-                                            height: (root.iconSize * 0.6) * (dividerSlot._shown ? 1 : 0)
-                                            color: Theme.border
-                                            opacity: dividerSlot._shown ? 1 : 0
-                                            Behavior on height { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
-                                            Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-                                        }
+                                    DockDividerSlot {
+                                        iconSize: root.iconSize
+                                        revealed: win.mode === 2
+                                        revealDelay: 3 * 45
                                     }
 
+                                    // Clipboard
                                     Repeater {
                                         model: root.utils
 
@@ -416,10 +459,44 @@ Scope {
                                             tip: modelData.tip
                                             tipEnabled: win.mode === 2
                                             revealed: win.mode === 2
-                                            revealDelay: (4 + index) * 45   // after the divider
+                                            revealDelay: (4 + index) * 45
                                             onClicked: {
                                                 root.runUtil(modelData);
                                                 win.mode = 0;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // ---------- state 3: print (hidden, reached from utils or the Print key) ----------
+                            DockPage {
+                                id: shotPage
+                                index: 3
+                                mode: win.mode
+                                implicitWidth: Math.max(shotRow.implicitWidth, 170)
+
+                                Row {
+                                    id: shotRow
+                                    anchors.centerIn: parent
+                                    spacing: 8
+
+                                    Repeater {
+                                        model: root.shots
+
+                                        DockButton {
+                                            required property var modelData
+                                            required property int index
+                                            iconSize: root.iconSize
+                                            glyph: modelData.glyph
+                                            tip: modelData.tip
+                                            tipEnabled: win.mode === 3
+                                            revealed: win.mode === 3
+                                            revealDelay: index * 45
+                                            onClicked: {
+                                                root.runShot(modelData.mode);
+                                                win.mode = 0;
+                                                win.shown = false;   // slide the dock away before capturing
                                             }
                                         }
                                     }
@@ -430,6 +507,7 @@ Scope {
                     }
 
                     // state dots: click one to jump straight to that state
+                    // (the print state has no dot; it keeps the utils dot lit)
                     Row {
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.bottom: parent.bottom
@@ -442,7 +520,7 @@ Scope {
                             Item {
                                 id: dot
                                 required property int index
-                                readonly property bool on: win.mode === index
+                                readonly property bool on: win.mode === index || (win.mode === 3 && index === 2)
                                 width: on ? 18 : 6
                                 height: 10
 
@@ -470,7 +548,9 @@ Scope {
                 // ---------------- right-click menu ----------------
                 Rectangle {
                     id: menu
-                    readonly property var rows: win.menuItem ? DockState.menuRows(win.menuItem) : []
+                    readonly property var rows: win.menuCustomRows
+                        ? win.menuCustomRows
+                        : (win.menuItem ? DockState.menuRows(win.menuItem) : [])
 
                     visible: win.menuOpen
                     width: win.menuOpen ? 240 : 0
@@ -603,7 +683,7 @@ Scope {
 
                         onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
 
-                       delegate: Item {
+                        delegate: Item {
                             id: appRow
                             required property var modelData
                             required property int index

@@ -1,0 +1,52 @@
+# btop theme generated from Theme.qml palette
+
+# Main background, empty for terminal default, need to be empty if you want transparent background
+theme[main_bg]="#0C0C0C"
+theme[main_fg]="#DFDFDF"
+theme[title]="#DFDFDF"
+theme[hi_fg]="#FFFFFF"
+theme[selected_bg]="#2C2C2C"
+theme[selected_fg]="#FFFFFF"
+theme[inactive_fg]="#747474"
+theme[graph_text]="#A4A4A4"
+theme[meter_bg]="#2C2C2C"
+theme[proc_misc]="#7FB8BF"
+
+# Box outlines and divider line
+theme[cpu_box]="#4E4E4E"
+theme[mem_box]="#4E4E4E"
+theme[net_box]="#4E4E4E"
+theme[proc_box]="#4E4E4E"
+theme[div_line]="#4E4E4E"
+
+# Temperature graph
+theme[temp_start]="#8FB996"
+theme[temp_mid]="#C2B67E"
+theme[temp_end]="#C78A8E"
+
+# CPU graph / meter
+theme[cpu_start]="#8FB996"
+theme[cpu_mid]="#C2B67E"
+theme[cpu_end]="#C78A8E"
+
+# Mem/disk meters
+theme[free_start]="#747474"
+theme[free_mid]="#8FB996"
+theme[free_end]="#8FB996"
+theme[cached_start]="#747474"
+theme[cached_mid]="#7FB8BF"
+theme[cached_end]="#7FB8BF"
+theme[available_start]="#747474"
+theme[available_mid]="#C2B67E"
+theme[available_end]="#C2B67E"
+theme[used_start]="#8FB996"
+theme[used_mid]="#C2B67E"
+theme[used_end]="#C78A8E"
+
+# Network graphs
+theme[download_start]="#747474"
+theme[download_mid]="#7FB8BF"
+theme[download_end]="#DFDFDF"
+theme[upload_start]="#747474"
+theme[upload_mid]="#8FB996"
+theme[upload_end]="#DFDFDF"

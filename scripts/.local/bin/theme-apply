@@ -44,6 +44,10 @@ TARGETS = [
     (TEMPLATES / "zen.dark.css", ZEN_PROFILE_DIR / "chrome" / "userChrome.css"),
     (TEMPLATES / "zen.dark.content.css", ZEN_PROFILE_DIR / "chrome" / "userContent.css"),
     (TEMPLATES / "nvim.dark.lua", HOME / ".config/nvim/colors/qs.lua"),
+    # hyprland borders
+    (TEMPLATES / "hypr.dark.lua", HOME / ".config/hypr/theme-colors.lua"),
+    # btop
+    (TEMPLATES / "btop.dark.theme", HOME / ".config/btop/themes/qs.theme"),
 ]
 
 # Scripts called as `<script> dark|light` after the files are written.
@@ -160,12 +164,16 @@ def main():
     for hook in HOOKS:
         if hook.exists():
             subprocess.run(["bash", str(hook), mode], check=False)
+            subprocess.run(["hyprctl", "reload"], check=False)
 
     # kitty re-reads its config (and the included theme.conf) on SIGUSR1
     subprocess.run(["pkill", "-USR1", "-x", "kitty"], check=False)
     # Yazi and GTK3 read their files at startup: windows that are already open keep
     # the old colors until they are reopened.
     
+    # btop reloads its config and theme on SIGUSR2
+    subprocess.run(["pkill", "-USR2", "-x", "btop"], check=False)
+
     # nvim reloads its colorscheme on SIGUSR1 (see the autocmd in init.lua)
     subprocess.run(["pkill", "-USR1", "-x", "nvim"], check=False)
     
@@ -173,6 +181,6 @@ def main():
     subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "color-scheme",
                     "prefer-dark" if mode == "dark" else "prefer-light"], check=False)
 
-
+  
 if __name__ == "__main__":
     main()
