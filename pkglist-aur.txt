@@ -3,6 +3,7 @@ bibata-cursor-theme
 downgrade
 espanso-wayland
 lib32-nvidia-580xx-utils
+luciole-git
 nvidia-580xx-dkms
 papirus-folders
 qt6ct-kde
