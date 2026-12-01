@@ -14,13 +14,13 @@ Rectangle {
     radius: hb.cornerRadius
     color: hbArea.containsMouse ? Theme.surface : "transparent"
     border.width: 1
-    border.color: hb.active ? Theme.fg : (hbArea.containsMouse ? Theme.dim : Theme.border)
+    border.color: hb.active ? Theme.pop : (hbArea.containsMouse ? Theme.dim : Theme.border)
 
     Text {
         id: hbText
         anchors.centerIn: parent
         text: hb.label
-        color: hb.active ? Theme.fg : Theme.muted
+        color: hb.active ? Theme.pop : Theme.muted
         font.family: Theme.font
         font.pixelSize: Theme.fontSize - 2
     }

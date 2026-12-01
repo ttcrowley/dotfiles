@@ -16,6 +16,7 @@ Singleton {
     property bool autoStartNext: true   // false = stop and wait after each phase ends
     property bool musicOn: true         // play the link while focusing
     property int musicVolume: 60        // 0-100, mpv's own volume (on top of system volume)
+    property bool musicMuted: false     // volume icon click
     // yt-dlp cookies so YouTube doesn't ask "sign in to confirm you're not a bot".
     //   "auto"  = find the default Zen profile (~/.config/zen/profiles.ini) on its own
     //   ""      = no cookies
@@ -269,7 +270,9 @@ Singleton {
         + "/quickshell-pomodoro-music.json"
 
     function saveMusic() {
-        musicFile.setText(JSON.stringify({ link: link, volume: musicVolume, musicOn: musicOn }))
+        musicFile.setText(JSON.stringify({
+            link: link, volume: musicVolume, musicOn: musicOn, muted: musicMuted
+        }))
     }
 
     FileView {
@@ -282,6 +285,7 @@ Singleton {
                 root.link = d.link ?? ""
                 root.musicVolume = Math.max(0, Math.min(100, d.volume ?? 60))
                 root.musicOn = d.musicOn ?? true
+                root.musicMuted = d.muted ?? false
             } catch (e) {}
         }
     }
@@ -343,7 +347,14 @@ Singleton {
 
     function paste() { pasteProc.running = true }
 
+    function setMuted(m) {
+        musicMuted = m
+        if (player.running && !stopping) mpvSet("mute", m)
+        saveMusic()
+    }
+
     function setVolume(v) {
+        if (musicMuted) setMuted(false)       // touching the slider unmutes
         musicVolume = Math.max(0, Math.min(100, Math.round(v)))
         if (!volTimer.running) volTimer.start()   // throttle: don't spawn socat on every pixel
     }
@@ -355,7 +366,7 @@ Singleton {
         const cmd = ["mpv", "--no-video", "--force-window=no", "--msg-level=all=error",
                      "--loop-playlist=inf", "--ytdl-format=bestaudio/best"]
         if (cookiesArg !== "") cmd.push("--ytdl-raw-options=cookies-from-browser=" + cookiesArg)
-        cmd.push("--volume=" + musicVolume, "--input-ipc-server=" + sock, "--", link)
+        cmd.push("--volume=" + musicVolume, "--mute=" + (musicMuted ? "yes" : "no"), "--input-ipc-server=" + sock, "--", link)
         player.command = cmd
         player.running = true
     }

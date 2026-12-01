@@ -9,6 +9,11 @@ Item {
 
     property bool open: false
 
+    // Auto-hide: while the menu is open the mouse is on the full-screen overlay, not on the
+    // bar, so tell the auto-hide logic to keep the bar on screen (same as ExtraButtons.qml).
+    onOpenChanged: BarVisibility.holdCount += open ? 1 : -1
+    Component.onDestruction: if (open) BarVisibility.holdCount -= 1
+
     readonly property bool vertical: BarState.vertical
 
     // Horizontal bar: menu hangs under the bar, right-aligned.

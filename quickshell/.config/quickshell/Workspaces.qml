@@ -173,7 +173,7 @@ Item {
             property real pulse: 0
 
             color: alerted ? root.alertColor
-                 : focused ? Theme.accent
+                 : focused ? Theme.pop
                  : occupied ? Theme.muted
                  : Theme.border
             Behavior on color { ColorAnimation { duration: Theme.animFast } }

@@ -16,7 +16,7 @@ Rectangle {
     height: 36
     radius: 8
     color: Theme.surface
-    border { color: ti.activeFocus ? Theme.accent : Theme.border; width: 1 }
+    border { color: ti.activeFocus ? Theme.pop : Theme.border; width: 1 }
 
     MouseArea {
         anchors.fill: parent

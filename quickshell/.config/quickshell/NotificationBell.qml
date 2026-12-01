@@ -18,7 +18,7 @@ Item {
         text: NotifState.dnd ? "\uf1f6" : "\uf0f3"   // bell-slash / bell (Nerd Font)
         font.family: Theme.font
         font.pixelSize: Theme.fontSize + 2
-        color: (NotifState.historyOpen || bell.hovered) ? Theme.accent
+        color: (NotifState.historyOpen || bell.hovered) ? Theme.pop
              : NotifState.dnd ? Theme.dim
              : Theme.dim
         Behavior on color { ColorAnimation { duration: 120 } }
@@ -31,7 +31,7 @@ Item {
         width: Math.max(height, badge.implicitWidth + 6)
         height: 13
         radius: height / 2
-        color: Theme.fg
+        color: Theme.pop
 
         Text {
             id: badge

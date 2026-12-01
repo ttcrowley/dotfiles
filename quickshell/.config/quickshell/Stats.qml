@@ -51,11 +51,11 @@ Grid {
         onTriggered: proc.running = true
     }
 
-    Gauge { label: "CPU";  icon: "\uf2db"; value: root.cpu }
-    Gauge { label: "RAM";  icon: "\uf1c0"; value: root.mem }
+    Gauge { label: "CPU";  icon: "\uf2db"; value: root.cpu; fillColor: Theme.pop }
+    Gauge { label: "RAM";  icon: "\uf1c0"; value: root.mem; fillColor: Theme.pop }
     Gauge {
         label: "Temp"; icon: "\uf2c9"; unit: "°C"
         value: root.temp
-        fillColor: root.temp >= 80 ? Theme.warn : Theme.accent
+        fillColor: root.temp >= 80 ? Theme.warn : Theme.pop
     }
 }

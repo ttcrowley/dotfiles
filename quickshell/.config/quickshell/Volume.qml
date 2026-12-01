@@ -56,11 +56,11 @@ Grid {
         }
     }
 
-    // Collapsible part: slider + percentage
+    // Collapsible part: slider (horizontal or vertical) + percentage
     Item {
         id: extra
         clip: true
-        // Horizontal: grows sideways. Vertical: grows downwards (just the % label).
+        // Horizontal: grows sideways. Vertical: grows downwards (slider + % label).
         width: BarState.vertical ? content.implicitWidth : (root.open ? content.implicitWidth : 0)
         height: BarState.vertical ? (root.open ? content.implicitHeight : 0) : icon.implicitHeight
         opacity: root.open ? 1 : 0
@@ -69,44 +69,54 @@ Grid {
         Behavior on height { NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic } }
         Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
 
-        Row {
+        Grid {
             id: content
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 8
+            columns: BarState.vertical ? 1 : 2
+            spacing: BarState.vertical ? 6 : 8
             leftPadding: BarState.vertical ? 0 : 8
+            topPadding: BarState.vertical ? 4 : 0
+            horizontalItemAlignment: Grid.AlignHCenter
+            verticalItemAlignment: Grid.AlignVCenter
+            anchors.verticalCenter: parent.verticalCenter
 
-            // Slider
+            // Slider: left to right on a horizontal bar, bottom (0%) to top on a vertical bar
             Item {
                 id: slider
-                visible: !BarState.vertical   // no room for the slider on a thin vertical bar
-                anchors.verticalCenter: parent.verticalCenter
-                width: 90
-                height: 18
-
+                readonly property bool vert: BarState.vertical
                 readonly property int handleSize: 12
+                // How far the handle can travel along the slider
+                readonly property real travel: (vert ? height : width) - handleSize
+
+                width: vert ? 36 : 90
+                height: vert ? 80 : 18
 
                 Rectangle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width
-                    height: 4
+                    id: track
+                    x: slider.vert ? (slider.width - width) / 2 : 0
+                    y: slider.vert ? 0 : (slider.height - height) / 2
+                    width: slider.vert ? 4 : slider.width
+                    height: slider.vert ? slider.height : 4
                     radius: 2
                     color: Theme.surface
 
+                    // Fill: from the left / bottom up to the centre of the handle
                     Rectangle {
-                        width: handle.x + handle.width / 2
-                        height: parent.height
+                        readonly property real len: root.vol * slider.travel + slider.handleSize / 2
+                        width: slider.vert ? parent.width : len
+                        height: slider.vert ? len : parent.height
+                        y: slider.vert ? parent.height - height : 0
                         radius: 2
-                        color: root.muted ? Theme.dim : Theme.accent
+                        color: root.muted ? Theme.dim : Theme.pop
                     }
                 }
 
                 Rectangle {
                     id: handle
-                    anchors.verticalCenter: parent.verticalCenter
                     width: slider.handleSize
                     height: slider.handleSize
                     radius: width / 2
-                    x: root.vol * (slider.width - width)
+                    x: slider.vert ? (slider.width - width) / 2 : root.vol * slider.travel
+                    y: slider.vert ? slider.travel * (1 - root.vol) : (slider.height - height) / 2
                     color: root.muted ? Theme.muted : Theme.fg
                 }
 
@@ -115,19 +125,19 @@ Grid {
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
 
-                    function update(mouseX) {
+                    function update(mouse) {
                         const half = slider.handleSize / 2
-                        root.setVol((mouseX - half) / (slider.width - slider.handleSize))
+                        root.setVol(slider.vert ? 1 - (mouse.y - half) / slider.travel
+                                                : (mouse.x - half) / slider.travel)
                     }
 
-                    onPressed: mouse => update(mouse.x)
-                    onPositionChanged: mouse => { if (pressed) update(mouse.x) }
+                    onPressed: mouse => update(mouse)
+                    onPositionChanged: mouse => { if (pressed) update(mouse) }
                 }
             }
 
-            // Percentage (fixed width so the bar doesn't jiggle while dragging)
+            // Percentage (fixed width so the bar does not jiggle while dragging)
             Text {
-                anchors.verticalCenter: parent.verticalCenter
                 width: 36
                 text: Math.round(root.vol * 100) + "%"
                 color: Theme.muted

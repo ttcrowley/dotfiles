@@ -15,7 +15,7 @@ Item {
     readonly property bool active: PomodoroService.mode !== "idle"
     readonly property bool focused: PomodoroService.running
     readonly property string icon: BarState.vertical ? "\ue002" : "| \ue002"
-    readonly property color color: (focused || popupOpen) ? Theme.accent : Theme.dim
+    readonly property color color: (focused || popupOpen) ? Theme.pop : Theme.dim
 
     // ── Popup geometry / animation ──────────────────────────
     readonly property int panelW: panel.implicitWidth
@@ -40,6 +40,13 @@ Item {
         else                     // under the bar, horizontally centered on it
             popup.anchor.rect = Qt.rect((w.width - panelW) / 2, w.height + gap, 1, 1)
     }
+
+    // Auto-hide: while the popup is on screen (including its slide-out) the mouse is over the
+    // popup window, not the bar, so tell BarVisibility to keep the bar shown. Same pattern as
+    // ExtraButtons.qml.
+    readonly property bool holdingBar: popup.visible
+    onHoldingBarChanged: BarVisibility.holdCount += holdingBar ? 1 : -1
+    Component.onDestruction: if (holdingBar) BarVisibility.holdCount -= 1
 
     function toggle(): void {
         if (!popupOpen) place()

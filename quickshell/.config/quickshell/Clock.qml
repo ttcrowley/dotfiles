@@ -126,20 +126,20 @@ Item {
                     implicitWidth: 28
                     implicitHeight: 28
 
-                    // White circle behind the current day
+                    // Pop-colored circle behind the current day
                     Rectangle {
                         anchors.centerIn: parent
                         width: 24
                         height: 24
                         radius: width / 2
-                        color: Theme.accent
+                        color: Theme.pop
                         visible: cell.model.today
                     }
 
                     Text {
                         anchors.centerIn: parent
                         text: cell.model.day
-                        // dark number on the white circle for the current day
+                        // dark number on the colored circle for the current day
                         color: cell.model.today ? Theme.bg
                              : cell.model.month === grid.month ? Theme.fg
                              : Theme.dim

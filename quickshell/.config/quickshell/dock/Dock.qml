@@ -32,7 +32,8 @@ Scope {
     // Other utils buttons. `action: "clipboard"` opens the clipboard history; a button
     // can also run a command via `cmd` (argv list), e.g.  cmd: ["sh", "-c", "some-command"]
     property var utils: [
-        { glyph: "\uf0ea", tip: "Clipboard", action: "clipboard" }
+        { glyph: "\uf0ea", tip: "Clipboard",  action: "clipboard" },
+        { glyph: "\uf1ec", tip: "Calculator", action: "calculator" }
     ]
 
     function runShot(mode) {
@@ -53,6 +54,8 @@ Scope {
     function runUtil(u) {
         if (u.action === "clipboard")
             root.clipboardRequested();
+        else if (u.action === "calculator")
+            root.calculatorRequested();
         else if (u.cmd && u.cmd.length > 0)
             Quickshell.execDetached(u.cmd);
         else
@@ -64,6 +67,9 @@ Scope {
 
     // Utils > Clipboard: shell.qml opens the ClipboardMenu
     signal clipboardRequested()
+
+    // Utils > Calculator: shell.qml opens the Calculator popup
+    signal calculatorRequested()
 
     // Separate instance, so address it by path:
     //   qs -p ~/.config/quickshell/dock ipc call dock toggle | show | hide | launcher | utils | shot

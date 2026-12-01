@@ -36,7 +36,7 @@ Rectangle {
         width: text === "" ? height : content.implicitWidth + 36
         radius: height / 2
 
-        color: primary ? (area.containsMouse ? Theme.fg : Theme.accent)
+        color: primary ? (area.containsMouse ? Theme.fg : Theme.pop)
                        : (area.containsMouse ? Theme.border : Theme.surface)
         scale: area.pressed ? 0.96 : 1
 
@@ -84,7 +84,7 @@ Rectangle {
             label: PomodoroService.timeText
             caption: PomodoroService.phaseLabel
             running: PomodoroService.running
-            fillColor: PomodoroService.phase === "focus" ? Theme.accent : Theme.green
+            fillColor: PomodoroService.phase === "focus" ? Theme.pop : Theme.green
             trackColor: Theme.surface
             textColor: Theme.fg
             fontFamily: Theme.font

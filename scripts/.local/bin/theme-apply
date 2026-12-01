@@ -48,6 +48,8 @@ TARGETS = [
     (TEMPLATES / "hypr.dark.lua", HOME / ".config/hypr/theme-colors.lua"),
     # btop
     (TEMPLATES / "btop.dark.theme", HOME / ".config/btop/themes/qs.theme"),
+    # Luciole file manager (live-reloads colors.toml, no signal needed)
+    (TEMPLATES / "luciole.dark.toml", HOME / ".config/luciole/colors.toml"),
 ]
 
 # Scripts called as `<script> dark|light` after the files are written.

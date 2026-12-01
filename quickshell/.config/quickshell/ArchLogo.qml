@@ -4,7 +4,8 @@ import QtQuick
 Text {
     id: root
     text: "\udb82\udcc7"
-    color: Theme.accent
+    color: area.containsMouse ? Theme.pop : Theme.accent
+    Behavior on color { ColorAnimation { duration: Theme.animFast } }
     font { family: Theme.font; pixelSize: Theme.fontSize + 6 }
 
     // Slightly softened at rest, full brightness on hover

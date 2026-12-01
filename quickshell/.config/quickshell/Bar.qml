@@ -42,16 +42,16 @@ PanelWindow {
     exclusionMode: ExclusionMode.Auto
 
     margins {
-        top: bar.vertical ? 6 : Math.round(6 - bar.slide * (34 + 6))
-        left: bar.vertical ? Math.round(6 - bar.slide * (40 + 6)) : 0
-        bottom: bar.vertical ? 6 : 0
-    }
+    top: bar.vertical ? 6 : Math.round(6 - bar.slide * (34 + 6))
+    left: bar.vertical ? Math.round(0 - bar.slide * 40) : 0
+    bottom: 0
+}
 
     // Explicit size on both axes. (Requesting 0 and letting the compositor
     // stretch the surface did not re-apply when switching back to horizontal.)
     // Vertical height = screen height minus the 6px top + 6px bottom margins.
     implicitWidth: bar.vertical ? 40 : bar.screen.width
-    implicitHeight: bar.vertical ? bar.screen.height - 12 : 34
+    implicitHeight: bar.vertical ? bar.screen.height - 6 : 34
     color: Theme.bg
 
     // Row of widgets in horizontal mode, column in vertical mode
@@ -106,6 +106,7 @@ PanelWindow {
             x: bar.vertical ? (parent.width - width) / 2 : parent.width - width - 12
             y: bar.vertical ? parent.height - height - 12 : (parent.height - height) / 2
 
+	    PolkitPrompt {}
 	    Tray {}
 	    Stats {}
             Volume {}

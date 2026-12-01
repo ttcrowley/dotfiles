@@ -56,8 +56,8 @@ Column {
                 width: 16
                 height: 16
                 radius: 5
-                color: taskRow.done ? Theme.accent : "transparent"
-                border { color: taskRow.done ? Theme.accent : Theme.muted; width: 1 }
+                color: taskRow.done ? Theme.pop : "transparent"
+                border { color: taskRow.done ? Theme.pop : Theme.muted; width: 1 }
                 Behavior on color { ColorAnimation { duration: Theme.animFast } }
 
                 Text {

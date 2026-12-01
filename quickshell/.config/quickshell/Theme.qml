@@ -78,6 +78,10 @@ Singleton {
     property color red:     dark ? "#C78A8E" : "#AF3029"
     property color yellow:  dark ? "#C2B67E" : "#8E6B01"
     property color cyan:    dark ? "#7FB8BF" : "#24837B"
+     
+    // Wada pop: one warm colour for highlights (active workspace, focus ring,
+    // progress fill, hover accents). Dark = Fresh Color, light = Burnt Sienna.
+    property color pop:     dark ? "#F6917E" : "#9AA6B2"
 
     // Cross-fade when the mode flips
     Behavior on bg        { ColorAnimation { duration: root.animMed } }
@@ -93,7 +97,8 @@ Singleton {
     Behavior on red       { ColorAnimation { duration: root.animMed } }
     Behavior on yellow    { ColorAnimation { duration: root.animMed } }
     Behavior on cyan      { ColorAnimation { duration: root.animMed } }
-
+    Behavior on pop       { ColorAnimation { duration: root.animMed } }
+    
     // ── Type ────────────────────────────────────────────────
     readonly property string font: "JetBrainsMono Nerd Font"
     readonly property int fontSize: 14

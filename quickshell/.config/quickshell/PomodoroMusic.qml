@@ -58,7 +58,7 @@ Column {
                 anchors.rightMargin: 8
                 height: parent.height
                 radius: 8
-                color: plusArea.containsMouse ? Theme.fg : Theme.accent
+                color: plusArea.containsMouse ? Theme.fg : Theme.pop
                 scale: plusArea.pressed ? 0.98 : 1
                 Behavior on color { ColorAnimation { duration: Theme.animFast } }
                 Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
@@ -121,7 +121,7 @@ Column {
                 height: 34
                 radius: 17
                 color: playArea.containsMouse ? Theme.border : Theme.surface
-                border { color: PomodoroService.playing ? Theme.accent : "transparent"; width: 1 }
+                border { color: PomodoroService.playing ? Theme.pop : "transparent"; width: 1 }
                 scale: playArea.pressed ? 0.94 : 1
                 Behavior on color { ColorAnimation { duration: Theme.animFast } }
                 Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
@@ -130,7 +130,7 @@ Column {
                     anchors.centerIn: parent
                     anchors.horizontalCenterOffset: PomodoroService.musicOn ? 0 : 1
                     text: PomodoroService.musicOn ? "\uf04c" : "\uf04b"
-                    color: PomodoroService.musicOn ? Theme.accent : Theme.muted
+                    color: PomodoroService.musicOn ? Theme.pop : Theme.muted
                     font { family: Theme.font; pixelSize: Theme.fontSize - 3 }
                 }
                 MouseArea {
@@ -154,13 +154,26 @@ Column {
 
                 readonly property int vol: PomodoroService.musicVolume
 
+                // Click the icon to mute / unmute
                 Text {
                     id: volIcon
                     anchors.verticalCenter: parent.verticalCenter
                     width: 18
-                    text: volRow.vol === 0 ? "\uf026" : volRow.vol < 50 ? "\uf027" : "\uf028"
-                    color: Theme.dim
+                    text: PomodoroService.musicMuted || volRow.vol === 0 ? "\uf026"
+                        : volRow.vol < 50 ? "\uf027" : "\uf028"
+                    color: PomodoroService.musicMuted ? Theme.warn
+                         : muteArea.containsMouse ? Theme.fg : Theme.dim
                     font { family: Theme.font; pixelSize: Theme.fontSize - 1 }
+                    Behavior on color { ColorAnimation { duration: Theme.animFast } }
+
+                    MouseArea {
+                        id: muteArea
+                        anchors.fill: parent
+                        anchors.margins: -4
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: PomodoroService.setMuted(!PomodoroService.musicMuted)
+                    }
                 }
 
                 Item {
@@ -184,7 +197,8 @@ Column {
                             width: handle.x + handle.width / 2
                             height: parent.height
                             radius: 2
-                            color: Theme.accent
+                            color: PomodoroService.musicMuted ? Theme.dim : Theme.pop
+                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
                         }
                     }
 
@@ -251,7 +265,7 @@ Column {
             enabled: root.mode === "field"
             Behavior on opacity { NumberAnimation { duration: 180 } }
             border {
-                color: root.error !== "" ? Theme.warn : input.activeFocus ? Theme.accent : Theme.border
+                color: root.error !== "" ? Theme.warn : input.activeFocus ? Theme.pop : Theme.border
                 width: 1
             }
 

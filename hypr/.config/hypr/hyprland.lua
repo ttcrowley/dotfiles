@@ -52,15 +52,18 @@ hl.on("hyprland.start", function ()
    hl.exec_cmd("wl-paste --type text --watch cliphist store")
    hl.exec_cmd("wl-paste --type image --watch cliphist store")
 
-   --easyeffects
-   hl.exec_cmd("easyeffects")
-   
---Quicksheel
+   --Quicksheel
    hl.exec_cmd("qs")
    hl.exec_cmd("qs -p ~/.config/quickshell/dock -d")
 
---Espanso
-hl.exec_cmd("espanso daemon")
+   --easyeffects
+   hl.exec_cmd("easyeffects --gapplication-service")
+   
+   -- steam
+   hl.exec_cmd("steam -silent")
+
+   --Espanso
+   hl.exec_cmd("espanso daemon")
 
  end)
 
@@ -525,6 +528,14 @@ hl.layer_rule({
     animation = "fade",
 })
 
+
+-- layer rule do polkit the autentificação
+
+hl.layer_rule({
+    match = { namespace = "qs-polkit" },
+    blur = true,
+    ignore_alpha = 0.2,
+})
 
 -- WORKSPACES RULES HERE
 -- ---------------------------
