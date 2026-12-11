@@ -25,11 +25,17 @@ Item {
     signal dragEnded
     signal hoverMoved(real cursorX)     // cursor x in the parent's coordinates
     signal hoverLeft
+    signal previewRequested(real centerX)   // hovered long enough to want a window preview
+    signal previewDismissed
+
+    property bool previewActive: false  // this app's preview is open (it shows the titles: no tooltip)
 
     readonly property var windows: item.windows
     readonly property bool running: windows.length > 0
     readonly property bool active: windows.some(w => w.activated)
     readonly property bool hovered: mouse.containsMouse
+    // unread notifications from this app (published by the bar, see NotifState.qml)
+    readonly property int badge: DockState.badgeFor(item)
 
     width: iconSize + 14
     height: iconSize + 20
@@ -86,6 +92,27 @@ Item {
             implicitSize: root.iconSize
             source: root.iconSource(root.item.icon)
         }
+
+        // unread-notification count
+        Rectangle {
+            visible: root.badge > 0
+            x: parent.width - width - 1
+            y: 1
+            width: Math.max(height, badgeText.implicitWidth + 8)
+            height: 15
+            radius: height / 2
+            color: Theme.pop
+            border.width: 1
+            border.color: Theme.bg
+
+            Text {
+                id: badgeText
+                anchors.centerIn: parent
+                text: root.badge > 9 ? "9+" : root.badge
+                color: Theme.bg
+                font { family: Theme.font; pixelSize: 9; bold: true }
+            }
+        }
     }
 
     // ---------- running indicator (up to 3 pills, one per window) ----------
@@ -116,6 +143,7 @@ Item {
         id: tip
 
         readonly property bool wanted: root.hovered && root.tipEnabled && !root.lifted && root.present
+                                       && !root.previewActive
         property real slide: wanted ? 0 : 5
         Behavior on slide { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
 
@@ -165,8 +193,14 @@ Item {
         onEntered: {
             root.hoverMoved(mapToItem(root.parent, mouseX, mouseY).x);
             if (root.tipEnabled && root.present && !root.lifted) DockSound.hover();
+            // running apps get a window preview after a short hover
+            if (root.running && root.tipEnabled && root.present && !root.lifted)
+                root.previewRequested(root.mapToItem(null, root.width / 2, 0).x);
         }
-        onExited: root.hoverLeft()
+        onExited: {
+            root.hoverLeft();
+            root.previewDismissed();
+        }
 
         onPressed: ev => {
             // x inside the item itself (not the padded hit area)
@@ -183,6 +217,7 @@ Item {
             if (!dragMode) {
                 if (Math.abs(ev.x - root.hitPad - pressX) < 8) return;
                 dragMode = true;
+                root.previewDismissed();
                 root.dragStarted();
             }
             root.dragMoved(parentX(ev) - pressX);

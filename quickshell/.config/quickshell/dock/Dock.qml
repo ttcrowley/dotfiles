@@ -106,6 +106,35 @@ Scope {
             property var menuItem: null
             property var menuCustomRows: null
             property real menuCenterX: 0
+
+            // ---- window previews: hover an app with open windows ----
+            property string previewKey: ""
+            property real previewCenterX: 0
+            property bool previewOpen: false
+            readonly property var previewItem: DockState.itemMap[previewKey] ?? null
+            readonly property bool previewWanted: previewOpen && previewItem !== null
+                && previewItem.windows.length > 0 && revealed && mode === 0 && !menuOpen
+
+            // The icon was hovered: open after a short delay, or at once when moving from
+            // one app's preview to another's
+            function requestPreview(key, cx) {
+                previewHide.stop();
+                previewKey = key;
+                previewCenterX = cx;
+                if (!previewOpen) previewShow.restart();
+            }
+            // The mouse left the icon (or the card): close unless it reaches the card in time
+            function dismissPreview() {
+                previewShow.stop();
+                previewHide.restart();
+            }
+            function closePreview() {
+                previewShow.stop();
+                previewHide.stop();
+                previewOpen = false;
+            }
+            onMenuOpenChanged: if (menuOpen) closePreview()
+            onModeChanged: closePreview()
             readonly property bool launcherOpen: mode === 1
             readonly property bool utilsOpen: mode === 2 || mode === 3
             readonly property bool revealed: !root.autoHide || shown || root.forced || launcherOpen || utilsOpen
@@ -129,7 +158,10 @@ Scope {
             }
 
             // Re-list the .desktop files that really exist, so removed apps drop out
-            onRevealedChanged: if (revealed) DockState.refreshInstalled()
+            onRevealedChanged: {
+                if (revealed) DockState.refreshInstalled();
+                else closePreview();
+            }
 
             onLauncherOpenChanged: {
                 search.text = "";
@@ -156,6 +188,7 @@ Scope {
             mask: Region {
                 item: hit
                 Region { item: menu }
+                Region { item: previewCard }
                 Region { item: popup }
                 Region { item: catcher }
             }
@@ -200,6 +233,8 @@ Scope {
                 }
 
                 Timer { id: wheelGate; interval: root.wheelCooldown }
+                Timer { id: previewShow; interval: 450; onTriggered: win.previewOpen = true }
+                Timer { id: previewHide; interval: 220; onTriggered: win.previewOpen = false }
 
                 // Input area: thin strip when hidden, whole dock when shown
                 Item {
@@ -270,6 +305,9 @@ Scope {
                                     iconSize: root.iconSize
                                     tipsEnabled: !win.menuOpen && win.mode === 0
                                     interactive: win.mode === 0
+                                    previewKey: win.previewWanted ? win.previewKey : ""
+                                    onPreviewRequested: (key, cx) => win.requestPreview(key, cx)
+                                    onPreviewDismissed: win.dismissPreview()
 
                                     onMenuRequested: (item, centerX) => {
                                         win.menuCustomRows = null;
@@ -626,6 +664,20 @@ Scope {
                             }
                         }
                     }
+                }
+
+                // ---------------- window preview (hover an app with open windows) ----------------
+                DockPreview {
+                    id: previewCard
+                    windows: win.previewWanted ? win.previewItem.windows : []
+                    centerX: win.previewCenterX
+                    dockTop: dock.y
+                    areaWidth: parent.width
+                    onHoverChanged: hovered => {
+                        if (hovered) previewHide.stop();
+                        else win.dismissPreview();
+                    }
+                    onPicked: win.closePreview()
                 }
 
                 // ---------------- search results (fades and slides in) ----------------

@@ -18,8 +18,14 @@ ShellRoot {
     // DND is on only while a Pomodoro focus session is running.
     Notifications {
     topOffset: 8 
-    dnd: PomodoroService.running && PomodoroService.phase === "focus"
+    dnd: PomodoroBridge.focusing
 }
+
+    // Volume / microphone on-screen display (bottom center of the focused monitor)
+    VolumeOsd {}
+
+    // Workspace overview (SUPER+Tab, or: qs ipc call overview toggle)
+    Overview {}
 
     // Keybind option 1 (Hyprland global shortcut). In hyprland.conf:
     //   bind = SUPER, B, global, quickshell:toggleBarOrientation

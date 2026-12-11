@@ -3,7 +3,8 @@
 
 This goes on .local/bin/
 
-Applies the Quickshell theme mode to kitty, Yazi, GTK3, GTK4, Obsidian and Zen, then runs the
+Applies the Quickshell theme mode to kitty, Yazi, GTK3, GTK4, Obsidian, Zen, hyprlock and more,
+then runs the
 extra hook scripts (the wallpaper switcher).
 
 Palettes come from ~/.config/quickshell/Theme.qml (the `dark ? "#..." : "#..."` lines),
@@ -50,6 +51,9 @@ TARGETS = [
     (TEMPLATES / "btop.dark.theme", HOME / ".config/btop/themes/qs.theme"),
     # Luciole file manager (live-reloads colors.toml, no signal needed)
     (TEMPLATES / "luciole.dark.toml", HOME / ".config/luciole/colors.toml"),
+    # hyprlock lock screen (read every time it starts, nothing to reload)
+    (TEMPLATES / "hyprlock.dark.conf", HOME / ".config/hypr/hyprlock.conf"),
+    (TEMPLATES / "study.dark.css", HOME / ".config/study/theme.css"),
 ]
 
 # Scripts called as `<script> dark|light` after the files are written.
@@ -112,8 +116,21 @@ def to_light(text, roles):
     text = re.sub(HEX, sub, text)
     # CSS keywords the hex swap can't reach:
     text = re.sub(r"color-scheme\s*:\s*[^;]*dark[^;]*", "color-scheme: light", text)
-    return text
+    # nvim template: vim.o.background = "dark"
     text = re.sub(r'background\s*=\s*"dark"', 'background = "light"', text)
+    return text
+
+def hyprlang_colors(text):
+    """hyprlock can't read a '#' inside a color. The template writes rgb(#RRGGBB) and
+    rgba(#RRGGBB, alpha) so the palette swap above still finds them; here they become
+    rgb(r, g, b) and rgba(r, g, b, alpha)."""
+    def conv(m):
+        h = m.group(1)
+        r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+        alpha = m.group(2)
+        return f"rgba({r}, {g}, {b}, {alpha})" if alpha else f"rgb({r}, {g}, {b})"
+    return re.sub(r"rgba?\(\s*#([0-9A-Fa-f]{6})\s*(?:,\s*([0-9.]+)\s*)?\)", conv, text)
+
 
 def both_modes(text, roles):
     """Zen's userChrome loads only at startup, so ship both palettes and let
@@ -161,6 +178,12 @@ def main():
             text = both_modes(text, roles)
         elif mode == "light":
             text = to_light(text, roles)
+        # Obsidian bold text: separate colors for each mode
+        if template.name == "obsidian.dark.css":
+            bold_color = "#D16A49" if mode == "dark" else "#A8452A"
+            text = text.replace("__OBSIDIAN_BOLD_COLOR__", bold_color)    
+        if template.name == "hyprlock.dark.conf":
+            text = hyprlang_colors(text)
         write(dest, banner(dest, template) + text)
 
     for hook in HOOKS:

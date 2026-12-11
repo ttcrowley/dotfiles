@@ -10,6 +10,9 @@
 -- require("myColors")
 
 
+-- Home directory, so nothing below has to hard-code /home/<user>
+local home = (os and os.getenv and os.getenv("HOME")) or "/home/crowley"
+
 ------------------
 ---- MONITORS ----
 ------------------
@@ -42,41 +45,33 @@ local fileManager = "kitty -e zsh -ic yazi"
 -- Autostart necessary processes (like notifications daemons, status bars, etc.)
 -- Or execute your favorite apps at launch like this:
 --
-hl.on("hyprland.start", function () 
---   hl.exec_cmd(terminal)
---   hl.exec_cmd("nm-applet")
+hl.on("hyprland.start", function()
    hl.exec_cmd("hyprpaper")
    hl.exec_cmd("hypridle")
-   hl.exec_cmd("LANG,pt_BR.UTF-8")
-   hl.exec_cmd("/usr/lib/polkit-kde-authentication-agent-1")
+
+   -- Clipboard
    hl.exec_cmd("wl-paste --type text --watch cliphist store")
    hl.exec_cmd("wl-paste --type image --watch cliphist store")
 
-   --Quicksheel
+   -- Quickshell
    hl.exec_cmd("qs")
    hl.exec_cmd("qs -p ~/.config/quickshell/dock -d")
 
-   --easyeffects
+   -- EasyEffects
    hl.exec_cmd("easyeffects --gapplication-service")
-   
-   -- steam
+
+   -- Study Companion
+   hl.exec_cmd("/home/crowley/.local/bin/study-app --background")
+
+   -- Steam
    hl.exec_cmd("steam -silent")
-
-   --Espanso
-   hl.exec_cmd("espanso daemon")
-
- end)
-
+end)
 
 -------------------------------
 ---- ENVIRONMENT VARIABLES ----
 -------------------------------
 
 -- See https://wiki.hypr.land/Configuring/Advanced-and-Cool/Environment-variables/
-
---waybarclock
-hl.env("LANG", "pt_BR.UTF-8")
-hl.env("LC_TIME","pt_BR.UTF-8")
 
 hl.env("XCURSOR_SIZE", "24")
 hl.env("HYPRCURSOR_SIZE", "24")
@@ -91,10 +86,10 @@ hl.env("QT_QPA_PLATFORM", "wayland;xcb")
 hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")
 hl.env("QT_AUTO_SCREEN_SCALE_FACTOR", "1")
 hl.env("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1")
-hl.env("env = XDG_MENU_PREFIX", "arch-")
+hl.env("XDG_MENU_PREFIX", "arch-")
 
 -- hyrshot local downloads
-hl.env("HYPRSHOT_DIR=$HOME", "/home/crowley/Imagens/Screenshots")
+hl.env("HYPRSHOT_DIR", home .. "/Imagens/Screenshots")
 
 
 -----------------------
@@ -123,7 +118,7 @@ hl.env("HYPRSHOT_DIR=$HOME", "/home/crowley/Imagens/Screenshots")
 -- Refer to https://wiki.hypr.land/Configuring/Basics/Variables/
 hl.config({
     general = {
-        gaps_in  = 0,
+        gaps_in  = 4,
         gaps_out = 0,
 
         border_size = 3,
@@ -172,15 +167,6 @@ hl.config({
         enabled = true,
     },
 })
-
-
-hl.config({ scrolling = {
- column_width = 0.5,	
- fullscreen_on_one_column = true,	
- follow_focus = true,
- focus_fit_method = 1,
-
-} })
 
 -- Default curves and animations, see https://wiki.hypr.land/Configuring/Advanced-and-Cool/Animations/
 hl.curve("easeOutQuint",   { type = "bezier", points = { {0.23, 1},    {0.32, 1}    } })
@@ -242,12 +228,20 @@ hl.config({
     },
 })
 
--- See https://wiki.hypr.land/Configuring/Layouts/Scrolling-Layout/ for more
-hl.config({
-    scrolling = {
-        fullscreen_on_one_column = true,
-    },
-})
+--Scrolling layout
+hl.config({ scrolling = {
+ column_width = 0.5,	
+ explicit_column_widths = "0.5",
+ fullscreen_on_one_column = true,	
+ follow_focus = 1,
+ focus_fit_method = 1,
+ follow_min_visible = 0.4,
+
+ wrap_focus = true,
+ wrap_swapcol = true,
+ direction = "right",
+
+} })
 
 ----------------
 ----  MISC  ----
@@ -267,7 +261,7 @@ hl.config({
 
 hl.config({
     input = {
-        kb_layout  = "br",
+	kb_layout  = "br",
         kb_variant = "",
         kb_model   = "",
         kb_options = "",
@@ -331,27 +325,44 @@ hl.bind(mainMod .. "+ SPACE", hl.dsp.window.fullscreen({mode = "maximized", acti
 hl.bind(mainMod .. "+ SHIFT + SPACE", hl.dsp.window.fullscreen({mode = "fullscreen", action = "toggle"}))
 
 --cliphist
-hl.bind(mainMod .. " + V", hl.dsp.exec_cmd("qs -p /home/crowley/.config/quickshell/dock ipc call clipboard toggle"))
+hl.bind(mainMod .. " + V", hl.dsp.exec_cmd("qs -p ~/.config/quickshell/dock ipc call clipboard toggle"))
 
 --dock
-hl.bind(mainMod .. "+ d", hl.dsp.exec_cmd("qs -p /home/crowley/.config/quickshell/dock ipc call dock toggle"))
+hl.bind(mainMod .. "+ d", hl.dsp.exec_cmd("qs -p ~/.config/quickshell/dock ipc call dock toggle"))
 
 hl.bind(mainMod .. " + u", hl.dsp.exec_cmd("qs -p ~/.config/quickshell/dock ipc call dock utils"))
 
+
+-- open / focus the window
+hl.bind(mainMod .. "+ f", hl.dsp.exec_cmd("~/.local/bin/study-open"))
+-- Pomodoro from anywhere, without opening the window
+-- (if your other SHIFT binds are written differently, copy that form)
+hl.bind(mainMod .. "+ SHIFT + f", hl.dsp.exec_cmd("~/.local/bin/study pomo toggle"))
+hl.bind(mainMod .. "+ CTRL + f", hl.dsp.exec_cmd("~/.local/bin/study pomo skip"))
+
+
 -- bar call hide
-hl.bind(mainMod .. "+ p", hl.dsp.exec_cmd("qs ipc call bar togglePin"))
+hl.bind(mainMod .. " + SHIFT + p", hl.dsp.exec_cmd("qs ipc call bar togglePin"))
 
 --app launcher call
 hl.bind(mainMod .. "+ q", hl.dsp.exec_cmd("qs -p ~/.config/quickshell/dock ipc call dock launcher"))
 
+-- volume binds
+hl.bind(mainMod .. " + F12", hl.dsp.exec_cmd("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"), { repeating = true })
+hl.bind(mainMod .. " + F11", hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"),      { repeating = true })
+hl.bind(mainMod .. " + F10", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"))
+
+
 -- HorizontalxVertical Bar
-hl.bind(mainMod .. "+ h", hl.dsp.exec_cmd("qs ipc call bar toggle"))
+hl.bind(mainMod .. " + SHIFT + h", hl.dsp.exec_cmd("qs ipc call bar toggle"))
+hl.bind(mainMod .. " + Tab", hl.dsp.exec_cmd("qs ipc call overview toggle"))
 
 -- scrolling Layout Binds
-hl.bind(mainMod .. " + l", hl.dsp.layout("move +col"))
-hl.bind(mainMod .. " + h", hl.dsp.layout("move -col"))
+hl.bind(mainMod .. "+ left", hl.dsp.layout("focus l"))
+hl.bind(mainMod .. "+ right", hl.dsp.layout("focus r"))
 hl.bind(mainMod .. " + c", hl.dsp.layout("consume"))
 hl.bind(mainMod .. " + p", hl.dsp.layout("promote"))
+hl.bind(mainMod .. " + comma", hl.dsp.layout("swapcol l"))
 
 --swap
 hl.bind(mainMod .."+ SHIFT + left", hl.dsp.window.swap({direction = "left"})) 
@@ -366,10 +377,10 @@ hl.bind(mainMod .."+ CTRL + up", hl.dsp.window.resize({x=0, y =-15, relative = t
 hl.bind(mainMod .."+ CTRL + down", hl.dsp.window.resize({x=0, y =15, relative = true}), {repeating=true})
 
 -- Move focus with mainMod + arrow keys
-hl.bind(mainMod .. " + left",  hl.dsp.focus({ direction = "left" }))
-hl.bind(mainMod .. " + right", hl.dsp.focus({ direction = "right" }))
-hl.bind(mainMod .. " + up",    hl.dsp.focus({ direction = "up" }))
-hl.bind(mainMod .. " + down",  hl.dsp.focus({ direction = "down" }))
+-- hl.bind(mainMod .. " + left",  hl.dsp.focus({ direction = "left" }))
+-- hl.bind(mainMod .. " + right", hl.dsp.focus({ direction = "right" }))
+-- hl.bind(mainMod .. " + up",    hl.dsp.focus({ direction = "up" }))
+-- hl.bind(mainMod .. " + down",  hl.dsp.focus({ direction = "down" }))
 
 -- Switch workspaces with mainMod + [0-9]
 -- Move active window to a workspace with mainMod + SHIFT + [0-9]
@@ -474,6 +485,19 @@ hl.window_rule({
 })
 
 
+
+-- Don't let hypridle blank the screen or suspend while a game / video is fullscreen.
+-- The per-game rules above only place windows; this one covers every Steam game at once.
+hl.window_rule({
+    name  = "idle-inhibit-fullscreen-games",
+    match = { class = "^steam_app_[0-9]+$" },
+    idle_inhibit = "fullscreen",
+})
+hl.window_rule({
+    name  = "idle-inhibit-fullscreen-media",
+    match = { class = "^(mpv|cs2|zen|zen-browser|app.zen_browser.zen)$" },
+    idle_inhibit = "fullscreen",
+})
 
 -- Layer rules also return a handle.
 -- local overlayLayerRule = hl.layer_rule({

@@ -17,6 +17,9 @@ Grid {
 
     PwObjectTracker { objects: [root.sink] }
 
+    // While this widget is open it shows its own slider, so the volume OSD stays quiet
+    Binding { target: OsdState; property: "barVolumeActive"; value: true; when: root.open }
+
     function setVol(v) {
         if (sink?.audio) sink.audio.volume = Math.max(0, Math.min(1, v))
     }

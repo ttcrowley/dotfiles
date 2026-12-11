@@ -37,6 +37,7 @@ Singleton {
     // True after the first load: at startup the apps and wallpaper are re-synced once
     // to the saved mode, later reloads (the other instance toggling) do not re-run it.
     property bool booted: false
+    readonly property bool syncsAppsOnBoot: !Quickshell.shellDir.endsWith("/dock")
 
     FileView {
         id: file
@@ -50,7 +51,7 @@ Singleton {
             root.dark = file.text().trim() !== "light"
             if (!root.booted) {
                 root.booted = true
-                root.applyApps(root.dark)
+                if (root.syncsAppsOnBoot) root.applyApps(root.dark)
             }
         }
         onSaveFailed: err => console.warn("Theme: could not save mode:", err)
@@ -81,7 +82,9 @@ Singleton {
      
     // Wada pop: one warm colour for highlights (active workspace, focus ring,
     // progress fill, hover accents). Dark = Fresh Color, light = Burnt Sienna.
-    property color pop:     dark ? "#F6917E" : "#9AA6B2"
+    property color pop:     dark ? "#F6917E" : "#A8452A"
+
+    property color raised:  dark ? "#181818" : "#181818"   // cards and containers
 
     // Cross-fade when the mode flips
     Behavior on bg        { ColorAnimation { duration: root.animMed } }

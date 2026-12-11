@@ -4,7 +4,7 @@ vim.cmd("highlight clear")
 if vim.fn.exists("syntax_on") == 1 then vim.cmd("syntax reset") end
 vim.g.colors_name = "qs"
 vim.o.termguicolors = true
-vim.o.background = "dark"
+vim.o.background = "light"
 
 local c = {
   bg = "#E9E9E9", surface = "#D6D6D6", border = "#B5B5B5", dim = "#6B6B6B",

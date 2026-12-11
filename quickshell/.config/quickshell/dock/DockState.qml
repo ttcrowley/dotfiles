@@ -44,6 +44,45 @@ Singleton {
         }
     }
 
+    // ---------- notification badges ----------
+    // The bar owns the notification daemon (a different Quickshell process), so it publishes
+    // the unread count per app as JSON in the runtime dir: { "steam": 2, "zen": 1 }.
+    // Keys are a desktop-entry id or an app name; badgeFor() matches them loosely.
+    property var badges: ({})
+    property string badgesText: ""
+
+    FileView {
+        id: badgeFile
+        path: Quickshell.env("XDG_RUNTIME_DIR") + "/qs-notif-badges.json"
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: {
+            const t = text();
+            if (t === root.badgesText) return;     // nothing new: don't wake the bindings
+            root.badgesText = t;
+            try { root.badges = JSON.parse(t); } catch (e) { root.badges = ({}); }
+        }
+        onLoadFailed: error => {
+            root.badgesText = "";
+            root.badges = ({});
+        }
+    }
+    // Safety net: the watch can miss a file that is created or replaced later
+    Timer { interval: 2000; running: true; repeat: true; onTriggered: badgeFile.reload() }
+
+    function badgeFor(item) {
+        if (!item || !item.entry) return 0;
+        const names = [item.id, item.entry.id, item.entry.startupClass, item.entry.name, iconBase(item.entry)]
+            .concat(Array.from(item.windows ?? []).map(w => w.appId))
+            .map(squash)
+            .filter(k => k !== "");
+        let n = 0;
+        const b = badges;
+        for (const k of Object.keys(b))
+            if (names.indexOf(squash(k)) !== -1) n += Number(b[k]) || 0;
+        return n;
+    }
+
     // ---------- installed-app check ----------
     // DesktopEntries can keep serving entries whose .desktop file is gone, so we also
     // list the .desktop files that really exist and filter against that list.
@@ -148,11 +187,16 @@ Singleton {
         }
 
         const claimed = {};
+        const seen = {};
         const out = [];
 
         for (const fav of Array.from(favs)) {
             const entry = entryFor(fav);
             if (!entry) continue;
+            // two favorites can name the same app (e.g. "zen" and "app.zen_browser.zen"):
+            // show it once
+            if (seen[entry.id]) continue;
+            seen[entry.id] = true;
 
             const keys = [fav, entry.id, entry.startupClass, entry.name, iconBase(entry)]
                 .concat(steamIdsOfEntry(entry).map(i => "steam_app_" + i))

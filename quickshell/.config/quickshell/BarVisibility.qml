@@ -13,7 +13,7 @@ Singleton {
     property bool pinned: false
 
     // Popups/menus that must keep the bar visible while open: they add 1 while
-    // open and take it back when closed (see ExtraButtons.qml).
+    // open and take it back when closed (see NotificationBell.qml).
     property int holdCount: 0
 
     // True while the mouse is on the invisible edge strip (see BarTrigger.qml)

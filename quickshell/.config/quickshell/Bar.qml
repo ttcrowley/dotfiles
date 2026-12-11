@@ -88,9 +88,9 @@ PanelWindow {
         }
 
 
-        PomodoroWidget {
-            // Right of the clock (horizontal) / below it (vertical)
-            x: bar.vertical ? (parent.width - width) / 2 : clock.x + clock.width + 12
+        // Now playing (MPRIS): left of the clock (horizontal) / below the clock (vertical)
+        MediaWidget {
+            x: bar.vertical ? (parent.width - width) / 2 : clock.x - width - 12
             y: bar.vertical ? clock.y + clock.height + 12 : (parent.height - height) / 2
 
             // Horizontal only: hide while the clock shows the date so they never overlap
@@ -111,7 +111,8 @@ PanelWindow {
 	    Stats {}
             Volume {}
             Network {}
-            ExtraButtons {}
+            QuickSettings {}
+            NotificationBell {}
             PowerMenu {}
         }
     }

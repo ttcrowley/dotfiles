@@ -1,1 +1,1 @@
-../Theme.qml
+/home/crowley/.config/quickshell/Theme.qml

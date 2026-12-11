@@ -73,6 +73,7 @@ Scope {
         for (let i = 0; i < list.length; i++)
             list[i].dismiss();
         NotifState.unread = 0;
+        NotifState.clearUnread();
     }
 
     // Keep the history from growing forever.
@@ -168,8 +169,10 @@ command: ["sh", "-c",
             root.arrivals[n.id] = Date.now();
             n.tracked = true;
             root.trim();
-            if (!NotifState.historyOpen)
+            if (!NotifState.historyOpen) {
                 NotifState.unread++;
+                NotifState.noteUnread(n.desktopEntry || n.appName);
+            }
             if (root.popupAllowed(n))
                 root.playSound();
         }

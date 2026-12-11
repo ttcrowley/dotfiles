@@ -13,6 +13,12 @@ Item {
 
     readonly property bool hovered: area.containsMouse
 
+    // Auto-hide: while the history panel is open the mouse is on the panel, not on the bar,
+    // so tell the auto-hide logic to keep the bar on screen.
+    readonly property bool busy: NotifState.historyOpen
+    onBusyChanged: BarVisibility.holdCount += busy ? 1 : -1
+    Component.onDestruction: if (busy) BarVisibility.holdCount -= 1
+
     Text {
         anchors.centerIn: parent
         text: NotifState.dnd ? "\uf1f6" : "\uf0f3"   // bell-slash / bell (Nerd Font)
@@ -26,7 +32,7 @@ Item {
 
     Rectangle {
         visible: NotifState.unread > 0
-        x: parent.width - width   // inside the box: the drawer clips anything outside
+        x: parent.width - width   // top-right corner of the bell
         y: 0
         width: Math.max(height, badge.implicitWidth + 6)
         height: 13

@@ -27,11 +27,7 @@ html body.theme-dark {
     --hl1: #4E4E4E !important;
 
     /* bold text and ==highlights== */
-    --bold-color: #7FB8BF !important;
-    --hl2: color-mix(in srgb, #C2B67E 35%, transparent) !important;
-    --text-highlight-bg: color-mix(in srgb, #C2B67E 35%, transparent) !important;
-    --highlight-background: color-mix(in srgb, #C2B67E 35%, transparent) !important;
-    --text-highlight-bg-active: color-mix(in srgb, #C2B67E 55%, transparent) !important;
+   /* --bold-color: #A8452A !important;
 
     /* muted colors */
     --red: #C78A8E !important;
@@ -40,19 +36,10 @@ html body.theme-dark {
     --cyan: #7FB8BF !important;
 }
 
-/* Applied straight to the elements, so it holds wherever the theme sets these colors */
+    /* Bold text */
 html body strong,
 html body b,
 html body .cm-strong,
 html body span.cm-strong {
-    color: #7FB8BF !important;
-}
-
-html body mark,
-html body .cm-highlight,
-html body span.cm-highlight,
-html body .cm-s-obsidian span.cm-highlight,
-html body .cm-s-obsidian span.cm-formatting-highlight {
-    background-color: color-mix(in srgb, #C2B67E 35%, transparent) !important;
-    color: #DFDFDF !important;
+    color: __OBSIDIAN_BOLD_COLOR__ !important;
 }

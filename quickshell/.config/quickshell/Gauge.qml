@@ -80,7 +80,7 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: Quickshell.execDetached(["kitty", "-e", "btop"])
+        onClicked: Quickshell.execDetached(["sh", "-c", "ADW_DISABLE_PORTAL=1 exec missioncenter"])
     }
 
     PopupWindow {

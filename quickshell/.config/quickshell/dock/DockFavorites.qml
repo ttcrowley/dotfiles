@@ -24,6 +24,10 @@ Item {
     property int slideDuration: 220          // ms: items sliding to their slots
 
     signal menuRequested(var item, real centerX)
+    // window previews: the dock window decides when to open / close them
+    signal previewRequested(string key, real centerX)
+    signal previewDismissed()
+    property string previewKey: ""           // app whose preview is open ("" = none)
 
     readonly property real slotW: iconSize + 14 + spacing
     readonly property var blankItem: ({ id: "", name: "", icon: "", windows: [], pinned: false })
@@ -229,6 +233,10 @@ Item {
                 root.cursorX = cx;
             }
             onHoverLeft: leave.restart()
+
+            previewActive: root.previewKey === key
+            onPreviewRequested: cx => root.previewRequested(key, cx)
+            onPreviewDismissed: root.previewDismissed()
 
             onDragStarted: root.beginDrag(key, x)
             onDragMoved: wantedX => root.moveDrag(wantedX)
