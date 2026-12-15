@@ -11,10 +11,12 @@ import QtQuick
 //   drag onto a card    -> move it to that workspace
 //   click a card        -> switch to that workspace
 //   1-9                 -> jump to workspace N     Esc / Tab / click outside -> close
+//   arrows / hjkl       -> move the selection       Enter -> go       P -> live preview on/off
 Scope {
     id: root
 
     property bool open: false
+    property bool live: false      // live thumbnails (on) or app icons (off); kept while the shell runs
     onOpenChanged: if (open) {
         Hyprland.refreshWorkspaces()
         Hyprland.refreshToplevels()
@@ -39,7 +41,9 @@ Scope {
 
         OverviewView {
             open: root.open
+            live: root.live
             onCloseRequested: root.open = false
+            onLiveToggled: root.live = !root.live
         }
     }
 }

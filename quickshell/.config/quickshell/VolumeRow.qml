@@ -1,7 +1,8 @@
 import QtQuick
 
-// One audio row:  [mute icon] [optional name] [slider] [percent]
+// One audio row:  [optional name] [pill slider with the mute icon on its cap] [percent]
 // Used for the output, the microphone and every app in the quick-settings panel.
+// The icon sits on the round cap of the pill: click it to mute.
 Item {
     id: r
 
@@ -10,66 +11,38 @@ Item {
     property int labelWidth: 0          // 0 = no name column
     property real value: 0              // 0..1 (can be above 1 for boosted nodes)
     property bool muted: false
+    property int pillHeight: 34         // same height for output, mic and every app
     signal toggleMute()
     signal moved(real v)
 
-    implicitHeight: 28
-
-    Text {
-        id: ic
-        width: 26
-        anchors.left: parent.left
-        anchors.verticalCenter: parent.verticalCenter
-        horizontalAlignment: Text.AlignHCenter
-        text: r.icon
-        color: r.muted ? Theme.warn : (icArea.containsMouse ? Theme.fg : Theme.dim)
-        Behavior on color { ColorAnimation { duration: Theme.animFast } }
-        font { family: Theme.font; pixelSize: Theme.fontSize + 1 }
-
-        MouseArea {
-            id: icArea
-            anchors.fill: parent
-            anchors.margins: -4
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: r.toggleMute()
-        }
-    }
+    implicitHeight: pillHeight
 
     Text {
         id: name
         visible: r.labelWidth > 0
         width: visible ? r.labelWidth : 0
-        anchors.left: ic.right
-        anchors.leftMargin: visible ? 8 : 0
+        anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
         text: r.label
         elide: Text.ElideRight
-        color: Theme.fg
+        color: r.muted ? Theme.dim : Theme.fg
+        Behavior on color { ColorAnimation { duration: Theme.animFast } }
         font { family: Theme.font; pixelSize: Theme.fontSize - 1 }
     }
 
-    PanelSlider {
+    PillSlider {
         anchors {
             left: name.right
-            leftMargin: 8
-            right: pct.left
-            rightMargin: 8
+            leftMargin: r.labelWidth > 0 ? 10 : 0
+            right: parent.right
             verticalCenter: parent.verticalCenter
         }
+        height: r.pillHeight
         value: r.value
         muted: r.muted
+        icon: r.icon
+        valueText: Math.round(r.value * 100) + "%"   // shown inside the pill while it changes
         onMoved: v => r.moved(v)
-    }
-
-    Text {
-        id: pct
-        width: 40
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        horizontalAlignment: Text.AlignRight
-        text: Math.round(r.value * 100) + "%"
-        color: r.muted ? Theme.dim : Theme.muted
-        font { family: Theme.font; pixelSize: Theme.fontSize - 2 }
+        onIconClicked: r.toggleMute()
     }
 }

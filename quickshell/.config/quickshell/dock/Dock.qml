@@ -33,7 +33,10 @@ Scope {
     // can also run a command via `cmd` (argv list), e.g.  cmd: ["sh", "-c", "some-command"]
     property var utils: [
         { glyph: "\uf0ea", tip: "Clipboard",  action: "clipboard" },
-        { glyph: "\uf1ec", tip: "Calculator", action: "calculator" }
+        { glyph: "\uf1ec", tip: "Calculator", action: "calculator" },
+        { glyph: "\uf1fb", tip: "Color picker",
+          cmd: ["sh", "-c",
+                "sleep 0.35; c=$(hyprpicker -a) && [ -n \"$c\" ] && notify-send -a 'Color picker' 'Copied to clipboard' \"$c\""] }
     ]
 
     function runShot(mode) {

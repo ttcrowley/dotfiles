@@ -2,6 +2,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
+import Quickshell.Widgets
 import QtQuick
 import QtQuick.Layouts
 
@@ -12,6 +13,8 @@ import QtQuick.Layouts
 //
 // Keys:  Up/Down move · Enter copy · Shift+Delete remove entry · Esc close
 // Mouse: click row = copy · x = remove entry · "Clear all" = wipe (asks twice)
+// Look: same soft card + fade/grow motion as the bar's panels (needs SoftCard.qml and
+// Divider.qml next to this file, i.e. in the dock folder too).
 PanelWindow {
     id: root
 
@@ -203,83 +206,101 @@ PanelWindow {
         onClicked: root.hide()
     }
 
-    Rectangle {
+    SoftCard {
         id: card
         width: 440
-        height: col.implicitHeight + 2
+        height: col.implicitHeight + 16
+        radius: 20
+        clipContent: true
         x: (parent.width - width) / 2
         // Centered for the tallest the menu can get (search + 384 list + footer),
         // so the search box stays put while the list grows/shrinks as you type.
-        y: Math.max(52, (parent.height - 464) / 2) + (root.open ? 0 : -8)
-        radius: 6
-        color: Theme.bg
-        border.color: Theme.border
-        border.width: 1
-        opacity: root.open ? 1 : 0
+        y: Math.max(52, (parent.height - 500) / 2)
 
-        Behavior on opacity { NumberAnimation { duration: 120 } }
-        Behavior on y { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+        // same motion as every panel: fade in while growing out of the top
+        transformOrigin: Item.Top
+        opacity: root.open ? 1 : 0
+        scale: root.open ? 1 : 0.94
+        Behavior on opacity { NumberAnimation { duration: Theme.animMed; easing.type: Easing.OutCubic } }
+        Behavior on scale {
+            NumberAnimation {
+                duration: root.open ? Theme.animSlow : Theme.animMed
+                easing.type: root.open ? Easing.OutBack : Easing.OutCubic
+                easing.overshoot: 0.8
+            }
+        }
 
         // swallow clicks so they don't reach the click-outside area
         MouseArea { anchors.fill: parent }
 
         ColumnLayout {
             id: col
-            x: 1
-            y: 1
-            width: card.width - 2
+            x: 8
+            y: 8
+            width: card.width - 16
             spacing: 0
 
-            // ── Search ──
+            // ── Search: a recessed pill ──
             Item {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 40
+                Layout.preferredHeight: 48
 
-                RowLayout {
+                Rectangle {
                     anchors.fill: parent
-                    anchors.leftMargin: 14
-                    anchors.rightMargin: 14
-                    spacing: 10
+                    anchors.margins: 4
+                    radius: height / 2
+                    color: Theme.trough
+                    border.width: 1
+                    border.color: search.activeFocus ? Qt.alpha(Theme.dim, 0.9) : Qt.alpha(Theme.border, 0.4)
+                    Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
 
-                    Text {
-                        text: "\uf002"
-                        color: Theme.dim
-                        font.family: Theme.font
-                        font.pixelSize: Theme.fontSize
-                    }
-
-                    Item {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-
-                        TextInput {
-                            id: search
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width
-                            color: Theme.fg
-                            selectionColor: Theme.border
-                            selectedTextColor: Theme.accent
-                            font.family: Theme.font
-                            font.pixelSize: Theme.fontSize
-                            clip: true
-                            focus: true
-                            onTextChanged: { root.query = text; root.cur = 0 }
-                            Keys.onPressed: (e) => root.handleKey(e)
-                        }
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 16
+                        anchors.rightMargin: 16
+                        spacing: 10
 
                         Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            visible: search.text === ""
-                            text: "Search clipboard…"
-                            color: Theme.dim
+                            text: "\uf002"
+                            color: search.activeFocus ? Theme.muted : Theme.dim
+                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
                             font.family: Theme.font
                             font.pixelSize: Theme.fontSize
+                        }
+
+                        Item {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+
+                            TextInput {
+                                id: search
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width
+                                color: Theme.fg
+                                selectionColor: Theme.border
+                                selectedTextColor: Theme.accent
+                                font.family: Theme.font
+                                font.pixelSize: Theme.fontSize
+                                clip: true
+                                focus: true
+                                onTextChanged: { root.query = text; root.cur = 0 }
+                                Keys.onPressed: (e) => root.handleKey(e)
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: search.text === ""
+                                text: "Search clipboard…"
+                                color: Theme.dim
+                                font.family: Theme.font
+                                font.pixelSize: Theme.fontSize
+                            }
                         }
                     }
                 }
             }
 
-            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.surface }
+            Divider { Layout.fillWidth: true; Layout.topMargin: 4 }
 
             // ── Entries ──
             ListView {
@@ -292,35 +313,41 @@ PanelWindow {
                 boundsBehavior: Flickable.StopAtBounds
                 model: ScriptModel { values: root.filtered }
 
-                delegate: Rectangle {
+                // One highlight that glides (and resizes) to the selected row
+                currentIndex: root.cur
+                highlightMoveDuration: 150
+                highlightMoveVelocity: -1
+                highlightResizeDuration: 150
+                highlightResizeVelocity: -1
+                highlight: Rectangle {
+                    radius: 14
+                    color: Qt.alpha(Theme.fg, 0.08)
+                    border.width: 1
+                    border.color: Qt.alpha(Theme.border, 0.5)
+                }
+
+                delegate: Item {
                     id: row
                     required property var modelData
                     required property int index
                     readonly property bool selected: index === root.cur
 
                     width: list.width
-                    height: modelData.image ? 56 : 34
-                    color: selected ? Theme.surface : "transparent"
+                    height: modelData.image ? 58 : 38
 
                     // click = copy, hover = highlight (only on real mouse movement)
                     MouseArea {
+                        id: rowArea
                         anchors.fill: parent
                         hoverEnabled: true
                         onPositionChanged: root.cur = row.index
                         onClicked: root.choose(row.index)
                     }
 
-                    Rectangle {
-                        width: 2
-                        height: parent.height
-                        color: Theme.accent
-                        visible: row.selected
-                    }
-
                     RowLayout {
                         anchors.fill: parent
                         anchors.leftMargin: 14
-                        anchors.rightMargin: 12
+                        anchors.rightMargin: 10
                         spacing: 10
 
                         // text rows: small glyph
@@ -328,22 +355,21 @@ PanelWindow {
                             visible: !row.modelData.image
                             text: "\uf15c"
                             color: row.selected ? Theme.muted : Theme.dim
+                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
                             font.family: Theme.font
                             font.pixelSize: Theme.fontSize
                         }
 
-                        // image rows: thumbnail
-                        Item {
+                        // image rows: round-cornered thumbnail
+                        ClippingRectangle {
                             visible: row.modelData.image
                             Layout.preferredWidth: 44
                             Layout.preferredHeight: 44
+                            radius: 10
+                            color: Theme.trough
+                            border.color: Qt.alpha(Theme.border, 0.6)
+                            border.width: 1
 
-                            Rectangle {
-                                anchors.fill: parent
-                                color: Theme.surface
-                                border.color: Theme.border
-                                border.width: 1
-                            }
                             Text {
                                 anchors.centerIn: parent
                                 visible: thumb.status !== Image.Ready
@@ -355,7 +381,6 @@ PanelWindow {
                             Image {
                                 id: thumb
                                 anchors.fill: parent
-                                anchors.margins: 1
                                 asynchronous: true
                                 fillMode: Image.PreserveAspectCrop
                                 sourceSize: Qt.size(88, 88)
@@ -372,7 +397,8 @@ PanelWindow {
                             Text {
                                 Layout.fillWidth: true
                                 text: row.modelData.image ? "Image" : row.modelData.text
-                                color: row.selected ? Theme.accent : Theme.fg
+                                color: row.selected ? Theme.fg : Theme.muted
+                                Behavior on color { ColorAnimation { duration: Theme.animFast } }
                                 elide: Text.ElideRight
                                 maximumLineCount: 1
                                 font.family: Theme.font
@@ -387,19 +413,32 @@ PanelWindow {
                             }
                         }
 
-                        // remove this entry
-                        Text {
-                            visible: row.selected
-                            text: "\uf00d"
-                            color: delArea.containsMouse ? Theme.warn : Theme.dim
-                            font.family: Theme.font
-                            font.pixelSize: Theme.fontSize
+                        // remove this entry: a round button that fades in on the selected row
+                        Rectangle {
+                            Layout.preferredWidth: 24
+                            Layout.preferredHeight: 24
+                            radius: 12
+                            color: Qt.alpha(Theme.warn, delArea.containsMouse ? 0.22 : 0)
+                            opacity: row.selected ? 1 : 0
+                            scale: delArea.pressed ? 0.85 : 1
+                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                            Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
+                            Behavior on scale { NumberAnimation { duration: Theme.animSnap; easing.type: Easing.OutCubic } }
 
+                            Text {
+                                anchors.centerIn: parent
+                                text: "\uf00d"
+                                color: delArea.containsMouse ? Theme.warn : Theme.dim
+                                Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                                font.family: Theme.font
+                                font.pixelSize: Theme.fontSize - 1
+                            }
                             MouseArea {
                                 id: delArea
                                 anchors.fill: parent
-                                anchors.margins: -8
+                                enabled: row.selected
                                 hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
                                 onClicked: root.remove(row.index)
                             }
                         }
@@ -416,17 +455,17 @@ PanelWindow {
                 }
             }
 
-            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.surface }
+            Divider { Layout.fillWidth: true }
 
             // ── Footer ──
             Item {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 36
+                Layout.preferredHeight: 40
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 14
-                    anchors.rightMargin: 10
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 4
                     spacing: 12
 
                     Text {
@@ -447,13 +486,19 @@ PanelWindow {
 
                     Item { Layout.fillWidth: true }
 
+                    // soft pill; turns warn-colored while it waits for the confirming click
                     Rectangle {
-                        Layout.preferredWidth: clearLabel.implicitWidth + 20
-                        Layout.preferredHeight: 22
-                        radius: 3
-                        color: clearArea.containsMouse ? Theme.surface : "transparent"
+                        Layout.preferredWidth: clearLabel.implicitWidth + 22
+                        Layout.preferredHeight: 26
+                        radius: height / 2
+                        color: root.confirmWipe ? Qt.alpha(Theme.warn, 0.16)
+                             : Qt.alpha(Theme.fg, clearArea.containsMouse ? 0.10 : 0.04)
                         border.width: 1
-                        border.color: root.confirmWipe ? Theme.warn : Theme.border
+                        border.color: root.confirmWipe ? Qt.alpha(Theme.warn, 0.7)
+                                    : Qt.alpha(Theme.border, clearArea.containsMouse ? 0.9 : 0.5)
+                        scale: clearArea.pressed ? 0.94 : 1
+                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                        Behavior on scale { NumberAnimation { duration: Theme.animSnap; easing.type: Easing.OutCubic } }
 
                         Text {
                             id: clearLabel
@@ -468,6 +513,7 @@ PanelWindow {
                             id: clearArea
                             anchors.fill: parent
                             hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
                             enabled: root.entries.length > 0
                             onClicked: root.wipe()
                         }

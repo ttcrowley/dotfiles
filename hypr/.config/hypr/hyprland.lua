@@ -155,11 +155,32 @@ hl.config({
 
         blur = {
             enabled   = true,
-            size      = 3,
-            passes    = 2,
-            vibrancy  = 0.1696,
-	    noise     = 0.08,
-	    contrast  = 1.5
+	    variant = "haze",
+            size      = 6,
+            passes    = 3,
+            vibrancy  = 0.25,
+	    noise     = 0.085,
+	    contrast  = 0.95,
+            
+	    brightness = 0.85,
+            vibrancy_darkness = 0.3,
+
+	    new_optimizations = true,
+	    ignore_opacity = true,
+	    xray = false,
+
+	    popups = true,
+            special = false,
+            input_methods = false,
+
+	    variant = "acrylic",
+
+	    acrylic = {
+              aberration = 0.25,
+	      clarity = 0,
+	      refraction = 25,
+	      tint = 0x14F6917E,
+	    },
         },
     },
 
@@ -167,6 +188,7 @@ hl.config({
         enabled = true,
     },
 })
+
 
 -- Default curves and animations, see https://wiki.hypr.land/Configuring/Advanced-and-Cool/Animations/
 hl.curve("easeOutQuint",   { type = "bezier", points = { {0.23, 1},    {0.32, 1}    } })
@@ -347,11 +369,11 @@ hl.bind(mainMod .. " + SHIFT + p", hl.dsp.exec_cmd("qs ipc call bar togglePin"))
 --app launcher call
 hl.bind(mainMod .. "+ q", hl.dsp.exec_cmd("qs -p ~/.config/quickshell/dock ipc call dock launcher"))
 
--- volume binds
-hl.bind(mainMod .. " + F12", hl.dsp.exec_cmd("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"), { repeating = true })
-hl.bind(mainMod .. " + F11", hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"),      { repeating = true })
-hl.bind(mainMod .. " + F10", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"))
-
+-- volume binds (real output, bypassing the EasyEffects virtual sink)
+local sink = "alsa_output.pci-0000_00_1f.3.analog-stereo"
+hl.bind(mainMod .. " + F12", hl.dsp.exec_cmd("pactl set-sink-volume " .. sink .. " +5%"), { repeating = true })
+hl.bind(mainMod .. " + F11", hl.dsp.exec_cmd("pactl set-sink-volume " .. sink .. " -5%"), { repeating = true })
+hl.bind(mainMod .. " + F10", hl.dsp.exec_cmd("pactl set-sink-mute " .. sink .. " toggle"))
 
 -- HorizontalxVertical Bar
 hl.bind(mainMod .. " + SHIFT + h", hl.dsp.exec_cmd("qs ipc call bar toggle"))
@@ -391,8 +413,8 @@ for i = 1, 10 do
 end
 
 -- Example special workspace (scratchpad)
-hl.bind(mainMod .. " + S",         hl.dsp.workspace.toggle_special("magic"))
-hl.bind(mainMod .. " + SHIFT + S", hl.dsp.window.move({ workspace = "special:magic" }))
+hl.bind(mainMod .. " + S",         hl.dsp.workspace.toggle_special("rascunho"))
+hl.bind(mainMod .. " + SHIFT + S", hl.dsp.window.move({ workspace = "special:rascunho"}))
 
 -- Scroll through existing workspaces with mainMod + scroll
 hl.bind(mainMod .. " + mouse_down", hl.dsp.focus({ workspace = "+1" }))
@@ -450,11 +472,25 @@ hl.window_rule({
     no_focus = true,
 })
 
+-- nordend file manager
+hl.window_rule({
+	name = "nordened",
+	match = {class = "nordend"},
+	opacity = 0.80,
+})
+
 --nvim
-hl.layer_rule({
-  match        = { namespace = "nvim" },
-  blur         = true,
-  ignore_alpha = 1,
+hl.window_rule({
+  name = "kitty",
+  match = { class = "kitty" },
+  opacity = 0.80,
+})
+
+--study
+hl.window_rule({
+  name = "study-app",
+  match = { class = "study-app" },
+  opacity = 0.80,
 })
 
 --obsidian
@@ -467,7 +503,8 @@ hl.window_rule({
 hl.window_rule ({
 	name = "obsidian_t",
 	match = {class = "^(md.obsidian.Obsidian)$"},
-	opacity = 0.96,
+	opacity = 0.80,
+	ignore
 })
 
 
@@ -530,7 +567,7 @@ hl.window_rule({
 hl.window_rule({
 	name = "Slay the Spire",
 	match = {class = "steam_app_2252283979",},
-	workspace = "special:magic",
+	workspace = "special:rascunho",
 })
 
 
@@ -561,12 +598,19 @@ hl.layer_rule({
     ignore_alpha = 0.2,
 })
 
+--lyer rule to Overview
+hl.layer_rule({
+	match = {namespace = "qs-overview"},
+	blur = true,
+	ignore_alpha = 0,
+})
+
 -- WORKSPACES RULES HERE
 -- ---------------------------
 
 --Sepcial Workpace (scratchpad)
 
-hl.workspace_rule({workspace = "special:magic", gaps_out = 100})
+hl.workspace_rule({workspace = "special:rascunho", gaps_out = 100})
 
 hl.config({
     decoration = {

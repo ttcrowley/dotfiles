@@ -1,7 +1,17 @@
+
 /* Minimal theme colors from Theme.qml (dark). theme-apply builds the light version.
    Only palette colors go in this file; the light value of each comes from Theme.qml. */
 html body.theme-light,
 html body.theme-dark {
+
+    /* Table palette — swapped by theme-apply */
+    --tbl-bg: #0C0C0C;
+    --tbl-bg-alt: #181818;
+    --tbl-bg-head: #2C2C2C;
+    --tbl-border: #4E4E4E;
+    --tbl-text: #DFDFDF;
+    --tbl-accent: #F6917E;
+
     /* backgrounds */
     --bg1: #0C0C0C !important;
     --bg2: #0C0C0C !important;
@@ -26,9 +36,6 @@ html body.theme-dark {
     /* text selection */
     --hl1: #4E4E4E !important;
 
-    /* bold text and ==highlights== */
-   /* --bold-color: #A8452A !important;
-
     /* muted colors */
     --red: #C78A8E !important;
     --green: #8FB996 !important;
@@ -36,7 +43,7 @@ html body.theme-dark {
     --cyan: #7FB8BF !important;
 }
 
-    /* Bold text */
+/* Bold text */
 html body strong,
 html body b,
 html body .cm-strong,

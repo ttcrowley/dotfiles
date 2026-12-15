@@ -40,3 +40,20 @@
 zen-workspace {
   --toolbox-textcolor: var(--qs-fg) !important;
 }
+
+/* Tooltips (page title="" tooltips and toolbar tooltips) */
+tooltip {
+  appearance: none !important;
+  -moz-appearance: none !important;
+  background-color: #2C2C2C !important;
+  color: #DFDFDF !important;
+  border: 1px solid #4E4E4E !important;
+  border-radius: 10px !important;
+  padding: 4px 10px !important;
+  box-shadow: none !important;
+}
+tooltip label,
+tooltip description,
+.tooltip-label {
+  color: #DFDFDF !important;
+}

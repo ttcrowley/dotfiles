@@ -3,6 +3,11 @@ use = "yazi-rs/plugins:mount"
 rev = "5d5c480"
 hash = "e3260d0b1feded8c8e3ae3afa1169e30"
 
+[[plugin.deps]]
+use = "yazi-rs/plugins:piper"
+rev = "a2dbdf0"
+hash = "d1e0499cae5f3aeb628c267616d4b682"
+
 [[flavor.deps]]
 use = "gosxrgxx/flexoki-dark"
 rev = "25d28ce"

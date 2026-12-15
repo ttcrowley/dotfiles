@@ -86,6 +86,14 @@ Singleton {
 
     property color raised:  dark ? "#181818" : "#181818"   // cards and containers
 
+    // ── Depth (derived from the palette above: no new hues) ──
+    property color surfaceHi: Qt.lighter(surface, dark ? 1.15 : 1.05)   // top of a gradient card
+    property color trough:    Qt.darker(surface, dark ? 1.40 : 1.10)    // recessed tracks
+    property color edge:      Qt.alpha(border, dark ? 0.55 : 0.70)      // soft hairline border
+    property color glint:     dark ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.60)  // top highlight
+    readonly property color shadowColor: "#000000"
+    property real shadowOpacity: dark ? 0.50 : 0.20
+
     // Cross-fade when the mode flips
     Behavior on bg        { ColorAnimation { duration: root.animMed } }
     Behavior on surface   { ColorAnimation { duration: root.animMed } }
@@ -109,7 +117,9 @@ Singleton {
     // Shared shape / motion / locale tokens
     readonly property int radius: 12        // panels and popups
     readonly property int radiusSmall: 6    // tooltips, menu rows, small buttons
+    readonly property int animSnap: 110     // presses, small nudges
     readonly property int animFast: 150     // hover and color transitions
     readonly property int animMed: 220      // slides, growth, workspace motion
+    readonly property int animSlow: 320     // big panel moves
     readonly property var locale: Qt.locale("pt_BR")
 }

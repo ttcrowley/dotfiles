@@ -24,10 +24,10 @@ Item {
         text: NotifState.dnd ? "\uf1f6" : "\uf0f3"   // bell-slash / bell (Nerd Font)
         font.family: Theme.font
         font.pixelSize: Theme.fontSize + 2
-        color: (NotifState.historyOpen || bell.hovered) ? Theme.pop
-             : NotifState.dnd ? Theme.dim
-             : Theme.dim
-        Behavior on color { ColorAnimation { duration: 120 } }
+        color: (NotifState.historyOpen || bell.hovered) ? Theme.fg : Theme.dim
+        scale: area.pressed ? 0.85 : 1
+        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+        Behavior on scale { NumberAnimation { duration: Theme.animSnap; easing.type: Easing.OutCubic } }
     }
 
     Rectangle {
@@ -38,6 +38,9 @@ Item {
         height: 13
         radius: height / 2
         color: Theme.pop
+        // pops in when something arrives
+        scale: NotifState.unread > 0 ? 1 : 0
+        Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 2.5 } }
 
         Text {
             id: badge

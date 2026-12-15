@@ -13,12 +13,12 @@ Singleton {
     // Opening the panel marks them all as seen.
     property int unread: 0
 
-    // Do Not Disturb as it really is right now (manual OR Pomodoro focus).
+    // Do Not Disturb as it really is right now (manual switch or Notifications.dnd).
     // Written by Notifications.qml; read-only for everyone else.
     property bool dnd: false
 
     // Manual DND switch (bell right-click, panel button, IPC). Kept apart from
-    // Notifications.dnd so it never overwrites the Pomodoro binding in shell.qml.
+    // Notifications.dnd so it never overwrites a binding on that property.
     property bool manualDnd: false
 
     property bool soundEnabled: true

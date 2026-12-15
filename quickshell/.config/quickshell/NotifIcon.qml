@@ -91,8 +91,9 @@ Item {
     Rectangle {
         anchors.fill: parent
         visible: root.current === ""
-        radius: root.size / 4
-        color: Theme.surface
+        radius: root.size / 2
+        color: Theme.trough
+        border { width: 1; color: Qt.alpha(Theme.border, 0.6) }
 
         Text {
             anchors.centerIn: parent

@@ -9,20 +9,20 @@ import QtQuick
 //   - tiles: Do Not Disturb, Dark mode, Night light, Keep awake, Vertical bar, Pin bar
 //   - a mixer with one slider per app that is playing sound
 //   - Restart shell / Open config (these used to live in the gear menu, ConfigMenu.qml)
-// Same overlay pattern as PowerMenu: click outside or press Esc to close.
+// Click outside or press Esc to close (handled by SlidePopup).
 Item {
     id: root
     implicitWidth: icon.implicitWidth
     implicitHeight: icon.implicitHeight
 
-    property bool open: false
+    // The panel itself is the shared SlidePopup; `open` is its open state
+    property alias open: popup.open
     property bool devicesOpen: false
 
     // Auto-hide: keep the bar on screen while the panel is open
     onOpenChanged: {
         BarVisibility.holdCount += open ? 1 : -1
-        if (open) Qt.callLater(() => keys.forceActiveFocus())
-        else devicesOpen = false
+        if (!open) devicesOpen = false
     }
     Component.onDestruction: if (open) BarVisibility.holdCount -= 1
 
@@ -40,15 +40,12 @@ Item {
         "pkill -x qs; pkill -x quickshell; sleep 0.5; qs -d; qs -p ~/.config/quickshell/dock -d"
     ]
 
-    // ── Placement (same rules as PowerMenu) ─────────────────
+    // ── Placement ───────────────────────────────────────────
     readonly property bool vertical: BarState.vertical
-    readonly property int menuTop: (root.QsWindow.window?.height ?? 0) + 10
-    readonly property int menuRight: 12
-    readonly property int menuLeft: (root.QsWindow.window?.width ?? 0) + 6 + 10
-    readonly property int menuBottom: 6
 
     // ── Audio ───────────────────────────────────────────────
-    readonly property var sink: Pipewire.defaultAudioSink
+    readonly property var sink: Pipewire.defaultAudioSink      // current output (device picker)
+    readonly property var volSink: AudioOut.target             // what the main volume slider drives
     readonly property var source: Pipewire.defaultAudioSource
     readonly property var nodes: Pipewire.nodes.values
 
@@ -57,6 +54,22 @@ Item {
     // App streams that exist; the ones that actually play sound are picked once they are bound
     readonly property var streamCandidates: nodes.filter(n => n.isStream && n.audio)
     readonly property var streams: streamCandidates.filter(n => n.ready && isPlayback(n))
+
+    // One slider per app: streams are grouped by application name (Zen opens one stream per
+    // tab, games open several), and the group's slider drives all of them.
+    function appKey(n) {
+        const p = n.properties ?? {}
+        return p["application.name"] || p["application.process.binary"] || n.name
+    }
+    // Only the keys go into the model (strings diff by value), so rows survive stream churn
+    readonly property var appKeys: {
+        const keys = []
+        for (const n of streams) {
+            const k = appKey(n)
+            if (keys.indexOf(k) < 0) keys.push(k)
+        }
+        return keys
+    }
 
     function isPlayback(n) {
         const mc = n.properties ? n.properties["media.class"] : undefined
@@ -75,7 +88,7 @@ Item {
 
     // Bound nodes have their volume / properties populated
     PwObjectTracker {
-        objects: root.sinks.concat(root.streamCandidates, [root.sink, root.source])
+        objects: root.sinks.concat(root.streamCandidates, [root.sink, root.volSink, root.source])
     }
 
     // ── Bar button ──────────────────────────────────────────
@@ -95,8 +108,20 @@ Item {
         onClicked: root.open = !root.open
     }
 
+    // Faint line that fades out toward both ends
+    component Divider: Rectangle {
+        height: 1
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0.0;  color: Qt.alpha(Theme.border, 0) }
+            GradientStop { position: 0.2;  color: Qt.alpha(Theme.border, 0.7) }
+            GradientStop { position: 0.8;  color: Qt.alpha(Theme.border, 0.7) }
+            GradientStop { position: 1.0;  color: Qt.alpha(Theme.border, 0) }
+        }
+    }
+
     // ── A tile (toggle) ─────────────────────────────────────
-    component Tile: Rectangle {
+    component Tile: Item {
         id: tile
         property string glyph
         property string title
@@ -105,23 +130,50 @@ Item {
         property bool dimmed: false
         signal clicked()
 
-        height: 52
-        radius: Theme.radiusSmall
+        // 0..1, eased
+        property real hot: (tArea.containsMouse && !dimmed) ? 1 : 0
+        property real amt: active ? 1 : 0
+        Behavior on hot { NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic } }
+        Behavior on amt { NumberAnimation { duration: Theme.animMed;  easing.type: Easing.OutCubic } }
+
+        height: 54
         opacity: dimmed ? 0.5 : 1
-        color: active ? Qt.alpha(Theme.pop, 0.16)
-             : (tArea.containsMouse && !dimmed ? Theme.border : "transparent")
-        border { width: 1; color: active ? Theme.pop : Theme.border }
-        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+        scale: (tArea.pressed && !dimmed) ? 0.96 : 1
+        Behavior on scale { NumberAnimation { duration: Theme.animSnap; easing.type: Easing.OutCubic } }
+
+        // Inactive: a whisper of the text color. Active: the inverted pill, like the tray
+        // (Theme.fg is light in the dark theme and dark in the light theme, the opposite of
+        // the panel), with Theme.bg for the icon and text on top of it.
+        Rectangle {
+            anchors.fill: parent
+            radius: 14
+            border {
+                width: 1
+                color: Qt.alpha(Qt.tint(Theme.border, Qt.alpha(Theme.fg, tile.amt)), 0.35 + 0.65 * tile.amt + 0.2 * tile.hot * (1 - tile.amt))
+            }
+            gradient: Gradient {
+                GradientStop {
+                    position: 0.0
+                    color: Qt.alpha(Theme.fg, (0.05 + 0.04 * tile.hot) * (1 - tile.amt) + tile.amt)
+                }
+                GradientStop {
+                    position: 1.0
+                    // a touch toward the background at the bottom: a soft monochrome gradient
+                    color: Qt.alpha(Qt.tint(Theme.fg, Qt.alpha(Theme.bg, 0.14 * tile.amt)),
+                                    (0.02 + 0.03 * tile.hot) * (1 - tile.amt) + tile.amt)
+                }
+            }
+        }
 
         Text {
             id: tg
             width: 22
             anchors.left: parent.left
-            anchors.leftMargin: 12
+            anchors.leftMargin: 14
             anchors.verticalCenter: parent.verticalCenter
             horizontalAlignment: Text.AlignHCenter
             text: tile.glyph
-            color: tile.active ? Theme.pop : Theme.dim
+            color: Qt.tint(Qt.tint(Theme.dim, Qt.alpha(Theme.fg, tile.hot)), Qt.alpha(Theme.bg, tile.amt))
             font { family: Theme.font; pixelSize: Theme.fontSize + 2 }
         }
         Column {
@@ -135,14 +187,14 @@ Item {
                 width: parent.width
                 text: tile.title
                 elide: Text.ElideRight
-                color: tile.active ? Theme.pop : Theme.fg
+                color: Qt.tint(Theme.fg, Qt.alpha(Theme.bg, tile.amt))
                 font { family: Theme.font; pixelSize: Theme.fontSize - 1 }
             }
             Text {
                 width: parent.width
                 text: tile.status
                 elide: Text.ElideRight
-                color: Theme.muted
+                color: Qt.tint(Theme.muted, Qt.alpha(Theme.bg, 0.8 * tile.amt))
                 font { family: Theme.font; pixelSize: Theme.fontSize - 3 }
             }
         }
@@ -156,72 +208,42 @@ Item {
     }
 
     // ── Panel ───────────────────────────────────────────────
-    PanelWindow {
-        id: overlay
-        visible: root.open
-        screen: root.QsWindow.window?.screen ?? null
-        anchors { top: true; bottom: true; left: true; right: true }
-        color: "transparent"
-        exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.keyboardFocus: root.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-
-        // Click outside closes
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.open = false
-        }
-
-        Item {
-            id: keys
-            focus: true
-            Keys.onPressed: (event) => {
-                if (event.key === Qt.Key_Escape) root.open = false
-                event.accepted = true
-            }
-        }
-
-        Rectangle {
-            id: box
-            x: root.vertical ? root.menuLeft : parent.width - width - root.menuRight
-            y: root.vertical ? parent.height - height - root.menuBottom : root.menuTop
-            width: 340
-            height: col.implicitHeight + 32
-            radius: Theme.radius
-            color: Theme.surface
-            border { color: Theme.border; width: 1 }
-
-            // Swallows clicks on the gaps
-            MouseArea { anchors.fill: parent }
+    SlidePopup {
+        id: popup
+        anchorItem: root
+        barWindow: root.QsWindow.window
+        contentWidth: 340
+        contentHeight: col.implicitHeight + 2 * padding
+        padding: 16
 
             Column {
                 id: col
-                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 16 }
+                anchors { left: parent.left; right: parent.right; top: parent.top }
                 spacing: 12
 
                 // Output volume
                 VolumeRow {
                     width: parent.width
                     icon: root.speakerGlyph(muted, value)
-                    value: root.sink?.audio?.volume ?? 0
-                    muted: root.sink?.audio?.muted ?? false
-                    onToggleMute: if (root.sink?.audio) root.sink.audio.muted = !root.sink.audio.muted
-                    onMoved: v => { if (root.sink?.audio) root.sink.audio.volume = v }
+                    value: root.volSink?.audio?.volume ?? 0
+                    muted: root.volSink?.audio?.muted ?? false
+                    onToggleMute: if (root.volSink?.audio) root.volSink.audio.muted = !root.volSink.audio.muted
+                    onMoved: v => { if (root.volSink?.audio) root.volSink.audio.volume = v }
                 }
 
                 // Output device: current one, click to pick another
                 Rectangle {
                     width: parent.width
                     height: 32
-                    radius: Theme.radiusSmall
-                    color: devArea.containsMouse ? Theme.border : "transparent"
-                    border { width: 1; color: root.devicesOpen ? Theme.dim : Theme.border }
+                    radius: 12
+                    color: Qt.alpha(Theme.fg, devArea.containsMouse ? 0.08 : 0.04)
+                    border { width: 1; color: root.devicesOpen ? Theme.dim : Qt.alpha(Theme.border, 0.5) }
                     Behavior on color { ColorAnimation { duration: Theme.animFast } }
 
                     Text {
                         anchors {
                             left: parent.left
-                            leftMargin: 10
+                            leftMargin: 12
                             right: chevron.left
                             rightMargin: 8
                             verticalCenter: parent.verticalCenter
@@ -249,8 +271,18 @@ Item {
                     }
                 }
 
+                Item {
+                    id: devList
+                    width: parent.width
+                    height: root.devicesOpen ? devCol.implicitHeight : 0
+                    visible: height > 0.5
+                    opacity: root.devicesOpen ? 1 : 0
+                    clip: true
+                    Behavior on height  { NumberAnimation { duration: Theme.animMed; easing.type: Easing.OutCubic } }
+                    Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
+
                 Column {
-                    visible: root.devicesOpen
+                    id: devCol
                     width: parent.width
                     spacing: 2
 
@@ -263,8 +295,9 @@ Item {
 
                             width: parent.width
                             height: 30
-                            radius: Theme.radiusSmall
-                            color: rowArea.containsMouse ? Theme.border : "transparent"
+                            radius: 10
+                            color: Qt.alpha(Theme.fg, rowArea.containsMouse ? 0.08 : 0)
+                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
 
                             Text {
                                 id: dot
@@ -274,7 +307,7 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 horizontalAlignment: Text.AlignHCenter
                                 text: devRow.current ? "\uf111" : ""
-                                color: Theme.pop
+                                color: Theme.fg
                                 font { family: Theme.font; pixelSize: Theme.fontSize - 5 }
                             }
                             Text {
@@ -303,6 +336,7 @@ Item {
                         }
                     }
                 }
+                }
 
                 // Microphone
                 VolumeRow {
@@ -316,7 +350,7 @@ Item {
                 }
 
                 // Divider
-                Rectangle { width: parent.width; height: 1; color: Theme.border }
+                Divider { width: parent.width }
 
                 // Tiles
                 Grid {
@@ -384,11 +418,11 @@ Item {
 
                 // Mixer: one row per app that is playing sound
                 Column {
-                    visible: root.streams.length > 0
+                    visible: root.appKeys.length > 0
                     width: parent.width
                     spacing: 8
 
-                    Rectangle { width: parent.width; height: 1; color: Theme.border }
+                    Divider { width: parent.width }
                     Text {
                         text: "Apps"
                         color: Theme.muted
@@ -396,23 +430,28 @@ Item {
                     }
 
                     Repeater {
-                        model: root.streams.slice(0, 6)
+                        model: ScriptModel { values: root.appKeys.slice(0, 6) }
                         delegate: VolumeRow {
+                            id: appRow
                             required property var modelData
+                            // every stream of this app (all tabs / instances)
+                            readonly property var nodes: root.streams.filter(n => root.appKey(n) === modelData)
+
                             width: parent.width
                             labelWidth: 96
-                            label: root.appName(modelData)
+                            label: nodes.length ? root.appName(nodes[0]) : modelData
                             icon: root.speakerGlyph(muted, value)
-                            value: modelData.audio.volume
-                            muted: modelData.audio.muted
-                            onToggleMute: modelData.audio.muted = !modelData.audio.muted
-                            onMoved: v => modelData.audio.volume = v
+                            // shows the loudest stream; dragging sets them all to the same level
+                            value: nodes.length ? Math.max(...nodes.map(n => n.audio.volume)) : 0
+                            muted: nodes.length > 0 && nodes.every(n => n.audio.muted)
+                            onToggleMute: { const m = !muted; nodes.forEach(n => n.audio.muted = m) }
+                            onMoved: v => nodes.forEach(n => n.audio.volume = v)
                         }
                     }
                 }
 
                 // Shell actions
-                Rectangle { width: parent.width; height: 1; color: Theme.border }
+                Divider { width: parent.width }
                 Row {
                     width: parent.width
                     spacing: 8
@@ -436,6 +475,5 @@ Item {
                     }
                 }
             }
-        }
     }
 }

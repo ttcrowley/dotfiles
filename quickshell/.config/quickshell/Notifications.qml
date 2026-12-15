@@ -7,7 +7,7 @@ import QtQuick
 import QtQuick.Layouts
 
 // Native notification daemon (replaces dunst).
-//  - Popups slide down from the top edge, newest at the bottom of the stack,
+//  - Popups are soft cards that fade in and grow into the stack (newest at the bottom),
 //    and at most `maxVisible` are shown at once.
 //  - Everything stays in a history you open from the bar's bell
 //    (NotificationBell.qml) or with:  qs ipc call notifications toggleHistory
@@ -15,16 +15,14 @@ import QtQuick.Layouts
 Scope {
     id: root
 
-    // Do Not Disturb input. shell.qml binds this to the Pomodoro focus phase.
+    // Do Not Disturb input (shell.qml can bind this to anything).
     // Manual toggles live in NotifState.manualDnd, so they never replace that
     // binding. Either one being true turns DND on (dndActive).
     property bool dnd: false
     readonly property bool dndActive: dnd || NotifState.manualDnd
 
     // App names that ignore DND (critical urgency always does).
-    // Pomodoro must be listed: its "Break over" notice fires right as focus
-    // (and therefore DND) starts, and you do want to see that one.
-    property var dndExempt: ["Pomodoro"]
+    property var dndExempt: []
 
     // Distance from the top of the screen to where popups start. Popups are
     // clipped at this line, so they slide down out of it and back up into it.
@@ -36,6 +34,7 @@ Scope {
 
     property int cardWidth: 340
     property int gap: 8
+    property int shadowPad: 24          // transparent room around the popups for their shadows
     property int radius: Theme.radius
     property int defaultTimeout: 5000   // ms, when the app doesn't ask for one
 
@@ -218,7 +217,7 @@ command: ["sh", "-c",
             bottom: true
         }
         margins.top: root.topOffset
-        implicitWidth: root.cardWidth + root.gap * 2
+        implicitWidth: root.cardWidth + root.gap * 2 + root.shadowPad * 2
 
         // Only the cards take clicks; everything else passes through.
         mask: Region {
@@ -227,7 +226,7 @@ command: ["sh", "-c",
 
         Column {
             id: column
-            x: root.gap
+            x: root.gap + root.shadowPad
             y: root.gap
             width: root.cardWidth
             spacing: root.gap
@@ -260,8 +259,7 @@ command: ["sh", "-c",
 
                     width: column.width
                     height: open ? card.height : 0
-                    visible: open || card.y > -card.height
-                    clip: true   // each card slides out of its own slot, top-down
+                    visible: open || card.opacity > 0.01
 
                     Behavior on height {
                         NumberAnimation {
@@ -290,6 +288,7 @@ command: ["sh", "-c",
                     }
 
                     Timer {
+                        id: dismissTimer
                         interval: entry.modelData.expireTimeout > 0
                             ? entry.modelData.expireTimeout * 1000
                             : root.defaultTimeout
@@ -297,20 +296,24 @@ command: ["sh", "-c",
                         onTriggered: entry.shown = false
                     }
 
-                    Rectangle {
+                    SoftCard {
                         id: card
                         width: parent.width
                         height: content.implicitHeight + 24
-                        radius: root.radius
-                        color: Theme.bg
-                        border.width: 1
-                        border.color: entry.critical ? Theme.warn : Theme.border
+                        radius: root.radius + 4
+                        depth: 0.8
+                        edgeColor: entry.critical ? Qt.alpha(Theme.warn, 0.8) : Theme.edge
 
-                        y: entry.open ? 0 : -(height + root.gap)
-                        Behavior on y {
+                        // same motion as every panel: fade in while growing out of the top
+                        transformOrigin: Item.Top
+                        opacity: entry.open ? 1 : 0
+                        scale: entry.open ? 1 : 0.94
+                        Behavior on opacity { NumberAnimation { duration: Theme.animMed; easing.type: Easing.OutCubic } }
+                        Behavior on scale {
                             NumberAnimation {
-                                duration: Theme.animMed
-                                easing.type: entry.open ? Easing.OutCubic : Easing.InCubic
+                                duration: entry.open ? Theme.animSlow : Theme.animMed
+                                easing.type: entry.open ? Easing.OutBack : Easing.OutCubic
+                                easing.overshoot: 0.8
                             }
                         }
 
@@ -438,10 +441,13 @@ command: ["sh", "-c",
                                             visible: modelData.identifier !== "default"
                                             implicitWidth: label.implicitWidth + 16
                                             implicitHeight: label.implicitHeight + 8
-                                            radius: root.radius - 4
-                                            color: btnArea.containsMouse ? Theme.surface : "transparent"
+                                            radius: height / 2
+                                            color: Qt.alpha(Theme.fg, btnArea.containsMouse ? 0.10 : 0.04)
                                             border.width: 1
-                                            border.color: btnArea.containsMouse ? Theme.dim : Theme.border
+                                            border.color: Qt.alpha(Theme.border, btnArea.containsMouse ? 0.9 : 0.5)
+                                            scale: btnArea.pressed ? 0.94 : 1
+                                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                                            Behavior on scale { NumberAnimation { duration: Theme.animSnap; easing.type: Easing.OutCubic } }
 
                                             Text {
                                                 id: label
@@ -474,251 +480,203 @@ command: ["sh", "-c",
     }
 
     // ───────────────────────── History panel ─────────────────────────
-    // Slides out of the bar's edge: down from a top bar, right from a left bar.
-    // Click anywhere outside it to close.
-    HyprlandFocusGrab {
-        windows: [panelWin]
-        active: panelWin.visible && NotifState.historyOpen
-        onCleared: {
-            NotifState.historyOpen = false;
-            NotifState.lastClosedAt = Date.now();
-        }
-    }
+    // The shared SlidePopup: soft card that fades in and grows out of the corner next to the bar.
+    // Pinned top-right on a horizontal bar, bottom-left on a vertical one. Click outside or Esc closes.
+    SlidePopup {
+        id: historyPopup
 
-    PanelWindow {
-        id: panelWin
+        contentWidth: root.panelWidth
+        contentHeight: Math.max(240, Math.min(root.panelHeight, historyPopup.screenH - 80))
+        padding: 12
 
-        // 0 = tucked behind the bar, 1 = fully out.
-        property real slide: NotifState.historyOpen ? 1 : 0
-        Behavior on slide {
-            NumberAnimation {
-                duration: Theme.animMed
-                easing.type: NotifState.historyOpen ? Easing.OutCubic : Easing.InCubic
+        // NotifState.historyOpen is the source of truth (bell, IPC); the popup can also close
+        // itself (click outside, Esc), so mirror that back.
+        Binding { target: historyPopup; property: "open"; value: NotifState.historyOpen }
+        onOpenChanged: {
+            if (NotifState.historyOpen !== open) {
+                NotifState.historyOpen = open;
+                if (!open) NotifState.lastClosedAt = Date.now();
             }
         }
 
-        visible: NotifState.historyOpen || slide > 0.001
-        color: "transparent"
-        exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.namespace: "qs-notification-history"
-
-        // Horizontal bar: top-right, under the bell. Vertical bar: bottom-left,
-        // beside it. Only the anchored edges' margins apply.
-        anchors {
-            top: !root.vertical
-            right: !root.vertical
-            bottom: root.vertical
-            left: root.vertical
-        }
-        margins {
-            top: root.panelOffsetH
-            right: 12
-            bottom: 6
-            left: root.panelOffsetV
-        }
-        implicitWidth: root.panelWidth
-        implicitHeight: Math.min(root.panelHeight, (panelWin.screen ? panelWin.screen.height : 900) - 80)
-
-        Item {
+        ColumnLayout {
             anchors.fill: parent
-            clip: true   // the panel slides out from behind this edge
+            spacing: 8
 
-            Rectangle {
-                id: panel
-                width: parent.width
-                height: parent.height
-                radius: root.radius
-                color: Theme.bg
-                border.width: 1
-                border.color: Theme.border
+            // Header
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
 
-                x: root.vertical ? -(width + root.gap) * (1 - panelWin.slide) : 0
-                y: root.vertical ? 0 : -(height + root.gap) * (1 - panelWin.slide)
+                Text {
+                    text: "Notifications"
+                    color: Theme.fg
+                    font.family: Theme.font
+                    font.pixelSize: Theme.fontSize
+                    font.bold: true
+                }
+                Text {
+                    text: server.trackedNotifications.values.length
+                    visible: server.trackedNotifications.values.length > 0
+                    color: Theme.dim
+                    font.family: Theme.font
+                    font.pixelSize: Theme.fontSize - 2
+                }
 
-                ColumnLayout {
+                Item {
+                    Layout.fillWidth: true
+                }
+
+                HeaderButton {
+                    label: "DND"
+                    active: NotifState.dnd
+                    onClicked: NotifState.manualDnd = !NotifState.manualDnd
+                }
+                HeaderButton {
+                    label: "Sound"
+                    active: NotifState.soundEnabled
+                    onClicked: NotifState.soundEnabled = !NotifState.soundEnabled
+                }
+                HeaderButton {
+                    label: "Clear"
+                    onClicked: root.clearAll()
+                }
+            }
+
+            Divider {
+                Layout.fillWidth: true
+            }
+
+            // List
+            Item {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+
+                Text {
+                    anchors.centerIn: parent
+                    visible: server.trackedNotifications.values.length === 0
+                    text: "No notifications"
+                    color: Theme.dim
+                    font.family: Theme.font
+                    font.pixelSize: Theme.fontSize - 1
+                }
+
+                ListView {
+                    id: list
                     anchors.fill: parent
-                    anchors.margins: 12
-                    spacing: 8
+                    clip: true
+                    spacing: 6
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: root.historyNewestFirst
 
-                    // Header
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 6
+                    delegate: Rectangle {
+                        id: row
+                        required property var modelData
+                        readonly property bool critical: modelData.urgency === NotificationUrgency.Critical
 
-                        Text {
-                            text: "Notifications"
-                            color: Theme.fg
-                            font.family: Theme.font
-                            font.pixelSize: Theme.fontSize
-                            font.bold: true
-                        }
-                        Text {
-                            text: server.trackedNotifications.values.length
-                            visible: server.trackedNotifications.values.length > 0
-                            color: Theme.dim
-                            font.family: Theme.font
-                            font.pixelSize: Theme.fontSize - 2
-                        }
+                        width: list.width
+                        height: rowContent.implicitHeight + 16
+                        radius: 14
+                        color: Qt.alpha(Theme.fg, rowArea.containsMouse ? 0.08 : 0.03)
+                        border.width: 1
+                        border.color: row.critical ? Qt.alpha(Theme.warn, 0.7) : Qt.alpha(Theme.border, 0.5)
+                        scale: rowArea.pressed ? 0.985 : 1
+                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                        Behavior on scale { NumberAnimation { duration: Theme.animSnap; easing.type: Easing.OutCubic } }
 
-                        Item {
-                            Layout.fillWidth: true
-                        }
-
-                        HeaderButton {
-                            cornerRadius: root.radius - 4
-                            label: "DND"
-                            active: NotifState.dnd
-                            onClicked: NotifState.manualDnd = !NotifState.manualDnd
-                        }
-                        HeaderButton {
-                            cornerRadius: root.radius - 4
-                            label: "Sound"
-                            active: NotifState.soundEnabled
-                            onClicked: NotifState.soundEnabled = !NotifState.soundEnabled
-                        }
-                        HeaderButton {
-                            cornerRadius: root.radius - 4
-                            label: "Clear"
-                            onClicked: root.clearAll()
-                        }
-                    }
-
-                    Rectangle {
-                        Layout.fillWidth: true
-                        height: 1
-                        color: Theme.border
-                    }
-
-                    // List
-                    Item {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-
-                        Text {
-                            anchors.centerIn: parent
-                            visible: server.trackedNotifications.values.length === 0
-                            text: "No notifications"
-                            color: Theme.dim
-                            font.family: Theme.font
-                            font.pixelSize: Theme.fontSize - 1
-                        }
-
-                        ListView {
-                            id: list
+                        // Click the row: run the default action and remove it.
+                        MouseArea {
+                            id: rowArea
                             anchors.fill: parent
-                            clip: true
-                            spacing: 6
-                            boundsBehavior: Flickable.StopAtBounds
-                            model: root.historyNewestFirst
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.activate(row.modelData)
+                        }
 
-                            delegate: Rectangle {
-                                id: row
-                                required property var modelData
-                                readonly property bool critical: modelData.urgency === NotificationUrgency.Critical
+                        RowLayout {
+                            id: rowContent
+                            anchors {
+                                left: parent.left
+                                right: parent.right
+                                top: parent.top
+                                margins: 8
+                            }
+                            spacing: 8
 
-                                width: list.width
-                                height: rowContent.implicitHeight + 16
-                                radius: root.radius - 2
-                                color: rowArea.containsMouse ? Theme.surface : "transparent"
-                                border.width: 1
-                                border.color: row.critical ? Theme.warn : Theme.border
+                            NotifIcon {
+                                notif: row.modelData
+                                size: 32
+                                Layout.preferredWidth: 32
+                                Layout.preferredHeight: 32
+                                Layout.alignment: Qt.AlignTop
+                            }
 
-                                // Click the row: run the default action and remove it.
-                                MouseArea {
-                                    id: rowArea
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.activate(row.modelData)
-                                }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 1
 
                                 RowLayout {
-                                    id: rowContent
-                                    anchors {
-                                        left: parent.left
-                                        right: parent.right
-                                        top: parent.top
-                                        margins: 8
-                                    }
-                                    spacing: 8
+                                    Layout.fillWidth: true
+                                    spacing: 6
 
-                                    NotifIcon {
-                                        notif: row.modelData
-                                        size: 32
-                                        Layout.preferredWidth: 32
-                                        Layout.preferredHeight: 32
-                                        Layout.alignment: Qt.AlignTop
-                                    }
-
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 1
-
-                                        RowLayout {
-                                            Layout.fillWidth: true
-                                            spacing: 6
-
-                                            Text {
-                                                Layout.fillWidth: true
-                                                text: row.modelData.appName
-                                                color: Theme.dim
-                                                font.family: Theme.font
-                                                font.pixelSize: Theme.fontSize - 3
-                                                elide: Text.ElideRight
-                                            }
-                                            Text {
-                                                text: root.ago(row.modelData.id)
-                                                color: Theme.dim
-                                                font.family: Theme.font
-                                                font.pixelSize: Theme.fontSize - 3
-                                            }
-                                        }
-
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: row.modelData.summary
-                                            visible: text !== ""
-                                            color: row.critical ? Theme.warn : Theme.fg
-                                            font.family: Theme.font
-                                            font.pixelSize: Theme.fontSize - 1
-                                            font.bold: true
-                                            wrapMode: Text.WordWrap
-                                            maximumLineCount: 2
-                                            elide: Text.ElideRight
-                                        }
-
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: row.modelData.body
-                                            visible: text !== ""
-                                            textFormat: Text.StyledText
-                                            color: Theme.muted
-                                            font.family: Theme.font
-                                            font.pixelSize: Theme.fontSize - 2
-                                            wrapMode: Text.WordWrap
-                                            maximumLineCount: 2
-                                            elide: Text.ElideRight
-                                        }
-                                    }
-
-                                    // Remove just this one.
                                     Text {
-                                        Layout.alignment: Qt.AlignTop
-                                        text: "\u00d7"
-                                        color: closeArea.containsMouse ? Theme.fg : Theme.dim
+                                        Layout.fillWidth: true
+                                        text: row.modelData.appName
+                                        color: Theme.dim
                                         font.family: Theme.font
-                                        font.pixelSize: Theme.fontSize + 2
-
-                                        MouseArea {
-                                            id: closeArea
-                                            anchors.fill: parent
-                                            anchors.margins: -4
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: row.modelData.dismiss()
-                                        }
+                                        font.pixelSize: Theme.fontSize - 3
+                                        elide: Text.ElideRight
                                     }
+                                    Text {
+                                        text: root.ago(row.modelData.id)
+                                        color: Theme.dim
+                                        font.family: Theme.font
+                                        font.pixelSize: Theme.fontSize - 3
+                                    }
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: row.modelData.summary
+                                    visible: text !== ""
+                                    color: row.critical ? Theme.warn : Theme.fg
+                                    font.family: Theme.font
+                                    font.pixelSize: Theme.fontSize - 1
+                                    font.bold: true
+                                    wrapMode: Text.WordWrap
+                                    maximumLineCount: 2
+                                    elide: Text.ElideRight
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: row.modelData.body
+                                    visible: text !== ""
+                                    textFormat: Text.StyledText
+                                    color: Theme.muted
+                                    font.family: Theme.font
+                                    font.pixelSize: Theme.fontSize - 2
+                                    wrapMode: Text.WordWrap
+                                    maximumLineCount: 2
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            // Remove just this one.
+                            Text {
+                                Layout.alignment: Qt.AlignTop
+                                text: "\u00d7"
+                                color: closeArea.containsMouse ? Theme.fg : Theme.dim
+                                font.family: Theme.font
+                                font.pixelSize: Theme.fontSize + 2
+
+                                MouseArea {
+                                    id: closeArea
+                                    anchors.fill: parent
+                                    anchors.margins: -4
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: row.modelData.dismiss()
                                 }
                             }
                         }

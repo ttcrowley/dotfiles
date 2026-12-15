@@ -5,20 +5,34 @@ import Quickshell.Widgets
 import QtQuick
 
 // The overview on one screen (see Overview.qml for what it does).
+//
+// Layout (all sizes scale with the screen height, designed at 1080p):
+//   header        weekday + date | time | "Workspace N" (N in the accent color, the number rolls)
+//   middle        the workspaces as a grid of cards, 3 per row: the selected one is a little bigger
+//                 with a pop border and glow; empty ones show their number
+//   bottom        live-preview switch | monitor name | key hints
+//   background    Theme.bg at partial opacity; the blur comes from a Hyprland layer rule on the
+//                 "qs-overview" namespace (see the CHANGELOG)
+// Closing stays instant on purpose: it also tears down every live capture at once.
 PanelWindow {
     id: win
 
     required property var modelData
     property bool open: false
+    property bool live: false           // live thumbnails (true) or app icons (false); owned by Overview.qml
     signal closeRequested()
+    signal liveToggled()
 
     screen: modelData
+
+    // keyboard: start on the workspace you are on, with the slider already there
+    onOpenChanged: if (open) { ovr.sel = ovr.activeIndex(); ovr.lastPtr = null }
 
     readonly property bool onFocusedScreen:
         Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name === modelData.name : true
 
-    // stays mapped until the fade-in state is gone (closing is instant, see content.opacity)
-    visible: onFocusedScreen && (open || content.opacity > 0.01)
+    // stays mapped until the fade-in state is gone (closing is instant, see ovr.opacity)
+    visible: onFocusedScreen && (open || ovr.opacity > 0.01)
     anchors { top: true; bottom: true; left: true; right: true }
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
@@ -27,7 +41,7 @@ PanelWindow {
     WlrLayershell.keyboardFocus: (open && onFocusedScreen) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
     Item {
-        id: content
+        id: ovr
         anchors.fill: parent
         focus: true
 
@@ -36,6 +50,13 @@ PanelWindow {
         Behavior on opacity {
             enabled: win.open
             NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+        }
+
+        // Intro: 0 -> 1 with a little overshoot when opening (header and bottom row ride on it)
+        property real intro: win.open ? 1 : 0
+        Behavior on intro {
+            enabled: win.open
+            NumberAnimation { duration: Theme.animSlow + 120; easing.type: Easing.OutBack; easing.overshoot: 0.9 }
         }
 
         // ── Drag state (a window being carried to another card) ─────────────
@@ -64,9 +85,12 @@ PanelWindow {
 
         // Workspaces 1-4 always, any other numbered one that exists on this monitor, and a
         // card for each special workspace that has windows.
+        // Always show workspaces 1..minWorkspaces (empty ones show their number); more appear when used
+        readonly property int minWorkspaces: 6
         function buildEntries() {
             const mon = Hyprland.focusedMonitor?.name
-            const ids = [1, 2, 3, 4]
+            const ids = []
+            for (let i = 1; i <= minWorkspaces; i++) ids.push(i)
             const specials = []
             for (const w of Array.from(Hyprland.workspaces.values)) {
                 if (w.id > 0) {
@@ -83,18 +107,67 @@ PanelWindow {
 
         readonly property var entries: win.open ? buildEntries() : []
 
-        // ── Card grid sizing ────────────────────────────────────────────────
-        readonly property real aspect: (width > 0 && height > 0) ? width / height : 16 / 9
-        readonly property int gap: 18
+        // ── Keyboard selection (index into entries) ─────────────────────────
+        property int sel: 0
+        function activeIndex() {
+            const fw = Hyprland.focusedWorkspace
+            if (!fw) return 0
+            const i = buildEntries().findIndex(e => typeof e.key === "number" ? fw.id === e.key : fw.name === e.key)
+            return i < 0 ? 0 : i
+        }
+        // The mouse only counts as "moved" when the pointer really travelled (> 2 px since the last
+        // time it counted). Cards that scale or appear under a resting pointer make Qt send position
+        // events too; those must not steal the keyboard selection back.
+        property var lastPtr: null
+        function pointerMoved(item, mx, my) {
+            const p = item.mapToItem(ovr, mx, my)
+            if (!lastPtr) { lastPtr = p; return false }      // first sample after opening: just remember
+            if (Math.abs(p.x - lastPtr.x) <= 2 && Math.abs(p.y - lastPtr.y) <= 2) return false
+            lastPtr = p
+            return true
+        }
+        function moveSel(delta) {
+            if (n <= 0) return
+            sel = Math.max(0, Math.min(n - 1, Math.min(sel, n - 1) + delta))
+        }
+        // The Repeater gets only the keys (numbers / strings diff by value), so the cards are not
+        // rebuilt, and their entrance animation not replayed, whenever Hyprland reports a change.
+        readonly property var entryKeys: entries.map(e => e.key)
+        function entryFor(key) {
+            return entries.find(e => e.key === key)
+                ?? ({ key: key, target: String(key), label: String(key) })
+        }
+
+        // ── Sizing (u = 1 at 1080p) ─────────────────────────────────────────
+        readonly property real u: Math.max(0.5, height / 1080)
+        readonly property real mx: width * 0.073                    // side margin
+        readonly property real bgOpacity: 0.74                      // background strength (blur shows through)
         readonly property int n: entries.length
-        readonly property int cols: n <= 3 ? Math.max(1, n) : n === 4 ? 2 : n <= 6 ? 3 : n === 9 ? 3 : 4
+        readonly property real aspect: (width > 0 && height > 0) ? width / height : 16 / 9
+
+        // The grid: 3 columns, as many rows as needed, between the header and the bottom row.
+        readonly property int cols: 3
         readonly property int rows: Math.max(1, Math.ceil(n / cols))
-        readonly property real availW: width * 0.88
-        readonly property real availH: height * 0.80
-        readonly property real cardW: Math.max(120, Math.min(
-            (availW - (cols - 1) * gap) / cols,
-            (availH - (rows - 1) * gap) / rows * aspect))
-        readonly property real cardH: cardW / aspect
+        readonly property real gap: 22 * u
+        readonly property real gridTop: 235 * u
+        readonly property real gridSpace: height - 215 * u - gridTop
+        readonly property real cardW: (width - mx * 2 - gap * (cols - 1)) / cols
+        readonly property real cardH: Math.min(cardW / aspect, (gridSpace - gap * (rows - 1)) / rows)
+        readonly property real gridY: gridTop + (gridSpace - (rows * cardH + (rows - 1) * gap)) / 2
+
+        // What the header shows for the selected workspace: "1", or the name of a special one
+        readonly property string selLabel: {
+            const e = entries[Math.min(sel, n - 1)]
+            return e ? e.label : ""
+        }
+
+        // App icon of a window (used when the live preview is off)
+        function iconFor(t) {
+            const cls = t.lastIpcObject?.class || t.wayland?.appId || ""
+            if (cls === "") return ""
+            const e = DesktopEntries.heuristicLookup(cls)
+            return Quickshell.iconPath(e?.icon ?? cls.toLowerCase(), true)
+        }
 
         // ── Actions ─────────────────────────────────────────────────────────
         function hexAddress(t) {
@@ -119,8 +192,8 @@ PanelWindow {
             id: afterCloseTimer
             interval: 120
             onTriggered: {
-                if (content.pendingExpr !== "") content.dispatchLua(content.pendingExpr)
-                content.pendingExpr = ""
+                if (ovr.pendingExpr !== "") ovr.dispatchLua(ovr.pendingExpr)
+                ovr.pendingExpr = ""
             }
         }
 
@@ -158,7 +231,7 @@ PanelWindow {
             for (let i = 0; i < cards.count; i++) {
                 const c = cards.itemAt(i)
                 if (!c) continue
-                const p = c.mapFromItem(content, px, py)
+                const p = c.mapFromItem(ovr, px, py)
                 if (p.x >= 0 && p.y >= 0 && p.x < c.width && p.y < c.height) return c
             }
             return null
@@ -186,165 +259,295 @@ PanelWindow {
         }
 
         Keys.onPressed: (event) => {
-            if (event.key === Qt.Key_Escape || event.key === Qt.Key_Tab) {
+            const k = event.key
+            if (k === Qt.Key_Escape || k === Qt.Key_Tab) {
                 win.closeRequested()
-            } else if (event.key >= Qt.Key_1 && event.key <= Qt.Key_9) {
-                const id = event.key - Qt.Key_0
-                content.gotoEntry({ key: id, target: String(id) })
+            } else if (k >= Qt.Key_1 && k <= Qt.Key_9) {
+                const id = k - Qt.Key_0
+                ovr.gotoEntry({ key: id, target: String(id) })
+            } else if (k === Qt.Key_Left || k === Qt.Key_H) {
+                moveSel(-1)
+            } else if (k === Qt.Key_Right || k === Qt.Key_L) {
+                moveSel(1)
+            } else if (k === Qt.Key_Up || k === Qt.Key_K) {
+                moveSel(-cols)
+            } else if (k === Qt.Key_Down || k === Qt.Key_J) {
+                moveSel(cols)
+            } else if (k === Qt.Key_Home) {
+                sel = 0
+            } else if (k === Qt.Key_End) {
+                sel = Math.max(0, n - 1)
+            } else if (k === Qt.Key_P) {
+                win.liveToggled()
+            } else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
+                const e = entries[Math.min(sel, n - 1)]
+                if (e) gotoEntry(e)
             }
             event.accepted = true
         }
 
-        // ── Backdrop: click outside the cards closes ────────────────────────
+        // ── Small pieces ────────────────────────────────────────────────────
+        SystemClock { id: clock; precision: SystemClock.Minutes }
+        function cap(s) { return s.length ? s.charAt(0).toUpperCase() + s.slice(1) : s }
+        readonly property string weekday: cap(Qt.formatDate(clock.date, "dddd").split("-")[0])
+        readonly property string dateText: Qt.formatDate(clock.date, "d") + " de " + cap(Qt.formatDate(clock.date, "MMM").replace(".", ""))
+
+        // ── Background: Theme.bg with opacity (the blur is a Hyprland layer rule) ──
         Rectangle {
             anchors.fill: parent
-            color: Qt.alpha(Theme.bg, 0.82)
+            color: Qt.alpha(Theme.bg, ovr.bgOpacity)
         }
         MouseArea {
             anchors.fill: parent
             onClicked: win.closeRequested()
+            onWheel: wheel => ovr.moveSel(wheel.angleDelta.y > 0 ? -1 : 1)
         }
 
-        // ── Workspace cards ─────────────────────────────────────────────────
-        Grid {
-            anchors.centerIn: parent
-            columns: content.cols
-            spacing: content.gap
+        // ── Header: weekday + date | time | selected workspace ──────────────
+        Item {
+            id: header
+            x: ovr.mx
+            width: ovr.width - ovr.mx * 2
+            height: 90 * ovr.u
+            y: 150 * ovr.u - height / 2 + (1 - Math.min(1, ovr.intro)) * -24 * ovr.u
+            opacity: Math.min(1, ovr.intro * 2)
 
-            Repeater {
-                id: cards
-                model: content.entries
+            // left: weekday (bold) with the date next to it (quiet)
+            Row {
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 22 * ovr.u
+                Text {
+                    id: weekdayText
+                    text: ovr.weekday
+                    color: Theme.fg
+                    font { family: Theme.font; pixelSize: Math.round(56 * ovr.u); weight: Font.Bold }
+                }
+                Text {
+                    anchors.baseline: weekdayText.baseline
+                    text: ovr.dateText
+                    color: Theme.fg
+                    opacity: 0.45
+                    font { family: Theme.font; pixelSize: Math.round(28 * ovr.u); weight: Font.Normal }
+                }
+            }
 
-                delegate: Item {
+            // center: time
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.verticalCenter: parent.verticalCenter
+                text: Qt.formatTime(clock.date, "hh:mm")
+                color: Theme.fg
+                opacity: 0.6
+                font { family: Theme.font; pixelSize: Math.round(52 * ovr.u); weight: Font.DemiBold }
+            }
+
+            // right: "Workspace" + the selected one in the accent color; the number rolls
+            Row {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 14 * ovr.u
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Workspace"
+                    color: Theme.fg
+                    font { family: Theme.font; pixelSize: Math.round(40 * ovr.u); weight: Font.Medium }
+                }
+                RollNumber {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.max(1, ovr.selLabel.length) * 26 * ovr.u
+                    height: 40 * ovr.u * 1.4
+                    text: ovr.selLabel
+                    pixelSize: Math.round(40 * ovr.u)
+                    color: Theme.pop
+                }
+            }
+        }
+
+        // ── Workspace cards: a grid; the selected one is a little bigger and glows ──
+        Repeater {
+            id: cards
+            model: ScriptModel { values: ovr.entryKeys }
+
+            delegate: Item {
+                id: slot
+                required property var modelData
+                required property int index
+                readonly property var entry: ovr.entryFor(modelData)
+                readonly property var wins: win.open ? ovr.windowsFor(entry.key) : []
+                readonly property bool isDrop: ovr.dropCard === slot
+
+                // selection amount 0..1, eased: drives the border, the glow and the size
+                property real selK: index === ovr.sel ? 1 : 0
+                Behavior on selK { NumberAnimation { duration: Theme.animMed; easing.type: Easing.OutCubic } }
+                z: selK
+
+                width: ovr.cardW
+                height: ovr.cardH
+                x: ovr.mx + (index % ovr.cols) * (ovr.cardW + ovr.gap)
+                y: ovr.gridY + Math.floor(index / ovr.cols) * (ovr.cardH + ovr.gap)
+
+                // entrance: cards grow in one after another
+                property real appear: 0
+                Component.onCompleted: appear = 1
+                Behavior on appear {
+                    SequentialAnimation {
+                        PauseAnimation { duration: Math.max(0, slot.index) * 40 }
+                        NumberAnimation { duration: Theme.animSlow; easing.type: Easing.OutBack; easing.overshoot: 0.8 }
+                    }
+                }
+                // a drop target swells a little
+                property real lift: isDrop ? 1.03 : 1
+                Behavior on lift { NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic } }
+
+                opacity: Math.min(1, appear * 2.2) * (0.86 + 0.14 * selK)
+                transform: Scale {
+                    origin.x: slot.width / 2
+                    origin.y: slot.height / 2
+                    xScale: (0.94 + 0.06 * slot.appear) * slot.lift * (1 + 0.03 * slot.selK)
+                    yScale: (0.94 + 0.06 * slot.appear) * slot.lift * (1 + 0.03 * slot.selK)
+                }
+
+                SoftCard {
                     id: card
-                    required property var modelData
-                    readonly property var entry: modelData
-                    readonly property var wins: win.open ? content.windowsFor(entry.key) : []
-                    readonly property bool isActive: !!Hyprland.focusedWorkspace
-                        && (typeof entry.key === "number"
-                            ? Hyprland.focusedWorkspace.id === entry.key
-                            : Hyprland.focusedWorkspace.name === entry.key)
-                    readonly property bool isDrop: content.dropCard === card
+                    anchors.fill: parent
+                    radius: 24 * ovr.u
+                    depth: 1 + 0.7 * slot.selK
+                    // the selected card glows in the pop color
+                    shadowTint: Qt.tint(Theme.shadowColor, Qt.alpha(Theme.pop, slot.selK))
+                    shadowStrength: 1 + 1.6 * slot.selK
 
-                    width: content.cardW
-                    height: content.cardH
-
+                    // pop border on the selected card; a light one on the card a window is dropped on
                     Rectangle {
                         anchors.fill: parent
-                        radius: Theme.radius
-                        color: Qt.alpha(Theme.surface, 0.92)
-                        border.width: 2
-                        border.color: card.isDrop ? Theme.fg : card.isActive ? Theme.pop : Theme.border
-                        Behavior on border.color { ColorAnimation { duration: 120 } }
+                        radius: card.radius
+                        color: "transparent"
+                        border.width: Math.max(2, 2.5 * ovr.u)
+                        border.color: slot.isDrop ? Theme.fg : Theme.pop
+                        opacity: slot.isDrop ? 1 : slot.selK
                     }
 
-                    // click on the card itself (not on a window): go to that workspace
+                    // click the card (not a window): go to that workspace. Moving the mouse over a card
+                    // selects it, so the keyboard and the mouse share one cursor.
                     MouseArea {
+                        id: cardArea
                         anchors.fill: parent
+                        hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            content.gotoEntry(card.entry)
-                        }
+                        onPositionChanged: mouse => { if (ovr.pointerMoved(cardArea, mouse.x, mouse.y)) ovr.sel = slot.index }
+                        onClicked: ovr.gotoEntry(slot.entry)
                     }
 
-                    // workspace label
-                    Rectangle {
-                        x: 10
-                        y: 10
-                        height: 22
-                        width: labelText.implicitWidth + 18
-                        radius: 11
-                        color: card.isActive ? Theme.pop : Theme.border
-                        Text {
-                            id: labelText
-                            anchors.centerIn: parent
-                            text: card.entry.label
-                            color: card.isActive ? Theme.bg : Theme.fg
-                            font { family: Theme.font; pixelSize: Theme.fontSize - 1; bold: true }
-                        }
-                    }
-
+                    // empty workspace: its number, big and quiet
                     Text {
                         anchors.centerIn: parent
-                        visible: card.wins.length === 0
-                        text: "Empty"
-                        color: Theme.dim
-                        font { family: Theme.font; pixelSize: Theme.fontSize }
+                        visible: slot.wins.length === 0
+                        text: slot.entry.label
+                        color: Theme.fg
+                        opacity: 0.22 + 0.18 * slot.selK
+                        font { family: Theme.font; pixelSize: Math.round(110 * ovr.u); weight: Font.Bold }
                     }
 
-                    // window thumbnails
+                    // windows: live thumbnails, or just the app icons
                     Grid {
                         id: thumbs
-                        x: 10
-                        y: 40
-                        spacing: 8
+                        x: 14 * ovr.u
+                        y: 14 * ovr.u
+                        spacing: 8 * ovr.u
 
-                        readonly property int tc: card.wins.length <= 1 ? 1 : card.wins.length <= 4 ? 2 : 3
-                        readonly property int tr: Math.max(1, Math.ceil(card.wins.length / tc))
-                        readonly property real cw: (card.width - 20 - (tc - 1) * 8) / tc
-                        readonly property real ch: (card.height - 50 - (tr - 1) * 8) / tr
+                        readonly property int tc: slot.wins.length <= 1 ? 1 : slot.wins.length <= 4 ? 2 : 3
+                        readonly property int tr: Math.max(1, Math.ceil(slot.wins.length / tc))
+                        readonly property real cw: (card.width - 28 * ovr.u - (tc - 1) * spacing) / tc
+                        readonly property real ch: (card.height - 28 * ovr.u - (tr - 1) * spacing) / tr
                         columns: tc
 
                         Repeater {
-                            model: card.wins
+                            model: slot.wins
 
                             delegate: Item {
                                 id: cell
                                 required property var modelData     // a HyprlandToplevel
-                                readonly property bool isDragged: content.dragWin === modelData
+                                readonly property bool isDragged: ovr.dragWin === modelData
 
                                 width: thumbs.cw
                                 height: thumbs.ch
                                 opacity: isDragged ? 0.35 : 1
+                                scale: (cellArea.pressed && !cellArea.dragging) ? 0.98 : (cellArea.containsMouse ? 1.02 : 1)
+                                Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
+                                Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic } }
 
                                 Rectangle {
                                     id: frame
                                     anchors.fill: parent
-                                    radius: 8
-                                    color: Qt.alpha(Theme.bg, 0.6)
+                                    radius: 12 * ovr.u
+                                    color: Theme.trough
                                     border.width: 1
-                                    border.color: cellArea.containsMouse ? Theme.muted
-                                                : cell.modelData.activated ? Theme.fg
-                                                : Theme.border
-                                    Behavior on border.color { ColorAnimation { duration: 120 } }
+                                    border.color: Qt.alpha(Theme.border, cellArea.containsMouse ? 0.9 : 0.45)
+                                    Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
 
-                                    ClippingRectangle {
+                                    // live preview (only created while the switch is on)
+                                    Loader {
                                         anchors.fill: parent
                                         anchors.margins: 1
-                                        radius: 7
-                                        color: "transparent"
+                                        active: win.live
+                                        sourceComponent: ClippingRectangle {
+                                            radius: frame.radius - 1
+                                            color: "transparent"
 
-                                        // letterboxed: keeps the window's own aspect ratio
-                                        ScreencopyView {
-                                            id: sc
-                                            anchors.centerIn: parent
-                                            captureSource: cell.modelData.wayland
-                                            live: true
-                                            readonly property real aspect:
-                                                (hasContent && sourceSize.height > 0) ? sourceSize.width / sourceSize.height : 16 / 9
-                                            width: Math.min(parent.width, parent.height * aspect)
-                                            height: width / aspect
+                                            // letterboxed: keeps the window's own aspect ratio
+                                            ScreencopyView {
+                                                id: sc
+                                                anchors.centerIn: parent
+                                                captureSource: cell.modelData.wayland
+                                                live: true
+                                                readonly property real aspect:
+                                                    (hasContent && sourceSize.height > 0) ? sourceSize.width / sourceSize.height : 16 / 9
+                                                width: Math.min(parent.width, parent.height * aspect)
+                                                height: width / aspect
+                                            }
+                                            Text {
+                                                anchors.centerIn: parent
+                                                visible: !sc.hasContent
+                                                text: "\uf2d0"
+                                                color: Theme.dim
+                                                font { family: Theme.font; pixelSize: 24 }
+                                            }
                                         }
                                     }
 
+                                    // app icon (live preview off)
+                                    Image {
+                                        id: appIcon
+                                        visible: !win.live && status === Image.Ready
+                                        anchors.centerIn: parent
+                                        width: Math.min(parent.width, parent.height) * 0.52
+                                        height: width
+                                        asynchronous: true
+                                        fillMode: Image.PreserveAspectFit
+                                        sourceSize: Qt.size(160, 160)
+                                        source: win.live ? "" : ovr.iconFor(cell.modelData)
+                                    }
                                     Text {
                                         anchors.centerIn: parent
-                                        visible: !sc.hasContent
+                                        visible: !win.live && appIcon.status !== Image.Ready
                                         text: "\uf2d0"
                                         color: Theme.dim
-                                        font { family: Theme.font; pixelSize: 24 }
+                                        font { family: Theme.font; pixelSize: Math.round(28 * ovr.u) }
                                     }
 
-                                    // title strip
+                                    // title: a small pill along the bottom edge (live preview only)
                                     Rectangle {
+                                        visible: win.live
                                         anchors { left: parent.left; right: parent.right; bottom: parent.bottom
-                                                  leftMargin: 1; rightMargin: 1; bottomMargin: 1 }
+                                                  leftMargin: 6; rightMargin: 6; bottomMargin: 6 }
                                         height: 20
-                                        radius: 6
-                                        color: Qt.alpha(Theme.bg, 0.75)
+                                        radius: 10
+                                        color: Qt.alpha(Theme.bg, 0.72)
+                                        border.width: 1
+                                        border.color: Qt.alpha(Theme.border, 0.4)
                                         Text {
                                             anchors { left: parent.left; right: parent.right
-                                                      leftMargin: 8; rightMargin: 8
+                                                      leftMargin: 10; rightMargin: 10
                                                       verticalCenter: parent.verticalCenter }
                                             text: cell.modelData.title || ""
                                             elide: Text.ElideRight
@@ -371,49 +574,53 @@ PanelWindow {
                                         wasDragged = false
                                     }
                                     onPositionChanged: mouse => {
+                                        if (!pressed && ovr.pointerMoved(cellArea, mouse.x, mouse.y)) ovr.sel = slot.index
                                         if (!pressed || mouse.buttons !== Qt.LeftButton) return
                                         if (!dragging && Math.hypot(mouse.x - pressPos.x, mouse.y - pressPos.y) > 14) {
                                             dragging = true
                                             wasDragged = true
-                                            content.dragWin = cell.modelData
+                                            ovr.dragWin = cell.modelData
                                         }
                                         if (dragging) {
-                                            const p = mapToItem(content, mouse.x, mouse.y)
-                                            content.dragX = p.x
-                                            content.dragY = p.y
-                                            content.dropCard = content.cardAt(p.x, p.y)
+                                            const p = mapToItem(ovr, mouse.x, mouse.y)
+                                            ovr.dragX = p.x
+                                            ovr.dragY = p.y
+                                            ovr.dropCard = ovr.cardAt(p.x, p.y)
                                         }
                                     }
                                     onReleased: mouse => {
                                         if (dragging) {
                                             dragging = false
-                                            content.finishDrag()
+                                            ovr.finishDrag()
                                         }
                                     }
                                     onClicked: mouse => {
                                         if (wasDragged) return
                                         if (mouse.button === Qt.MiddleButton) {
-                                            content.closeWindow(cell.modelData)
+                                            ovr.closeWindow(cell.modelData)
                                         } else {
-                                            content.focusWindow(cell.modelData)
+                                            ovr.focusWindow(cell.modelData)
                                         }
                                     }
                                 }
 
                                 // close button while hovering (after the MouseArea so it takes the click)
                                 Rectangle {
-                                    x: parent.width - width - 6
-                                    y: 6
-                                    width: 20
-                                    height: 20
-                                    radius: 10
-                                    color: closeArea.containsMouse ? Theme.warn : Theme.bg
+                                    readonly property bool shown: (cellArea.containsMouse || closeArea.containsMouse) && !cellArea.dragging
+                                    x: parent.width - width - 8
+                                    y: 8
+                                    width: 22
+                                    height: 22
+                                    radius: 11
+                                    color: closeArea.containsMouse ? Qt.alpha(Theme.warn, 0.92) : Qt.alpha(Theme.bg, 0.85)
                                     border.width: 1
-                                    border.color: Theme.border
-                                    opacity: (cellArea.containsMouse || closeArea.containsMouse) && !cellArea.dragging ? 1 : 0
+                                    border.color: Qt.alpha(Theme.border, 0.7)
+                                    opacity: shown ? 1 : 0
+                                    scale: closeArea.pressed ? 0.85 : (shown ? 1 : 0.6)
                                     visible: opacity > 0.01
-                                    Behavior on opacity { NumberAnimation { duration: 120 } }
-                                    Behavior on color { ColorAnimation { duration: 120 } }
+                                    Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
+                                    Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                                    Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: 2.5 } }
 
                                     Text {
                                         anchors.centerIn: parent
@@ -426,34 +633,163 @@ PanelWindow {
                                         anchors.fill: parent
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: content.closeWindow(cell.modelData)
+                                        onClicked: ovr.closeWindow(cell.modelData)
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    // workspace number: a small pill on the corner of the first window
+                    // (empty workspaces show their number big, in the middle)
+                    Rectangle {
+                        visible: slot.wins.length > 0
+                        x: 20 * ovr.u
+                        y: 20 * ovr.u
+                        height: 22 * ovr.u
+                        width: Math.max(height, numText.implicitWidth + 16 * ovr.u)
+                        radius: height / 2
+                        color: Qt.alpha(Theme.bg, 0.72)
+                        border.width: 1
+                        border.color: Qt.alpha(Theme.border, 0.6)
+                        Text {
+                            id: numText
+                            anchors.centerIn: parent
+                            text: slot.entry.label
+                            color: Theme.fg
+                            font { family: Theme.font; pixelSize: Math.round(15 * ovr.u); bold: true }
                         }
                     }
                 }
             }
         }
 
+        // ── Bottom row: live preview | monitor | key hints ───────────────────
+        Item {
+            id: bottom
+            x: ovr.mx
+            width: ovr.width - ovr.mx * 2
+            height: 60 * ovr.u
+            y: ovr.height - 132 * ovr.u - height / 2 + (1 - Math.min(1, ovr.intro)) * 24 * ovr.u
+            opacity: Math.min(1, ovr.intro * 2)
+
+            // live preview switch
+            Row {
+                id: leftRow
+                spacing: 18 * ovr.u
+                anchors.verticalCenter: parent.verticalCenter
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Live Preview"
+                    color: Theme.fg
+                    opacity: win.live ? 0.8 : 0.45
+                    Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
+                    font { family: Theme.font; pixelSize: Math.round(22 * ovr.u) }
+                }
+                Rectangle {
+                    id: sw
+                    width: 64 * ovr.u
+                    height: 36 * ovr.u
+                    radius: height / 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    // on = the accent color, off = a quiet track
+                    color: win.live ? Theme.pop : Qt.alpha(Theme.fg, 0.22)
+                    scale: swArea.pressed ? 0.95 : 1
+                    Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                    Behavior on scale { NumberAnimation { duration: Theme.animSnap; easing.type: Easing.OutCubic } }
+
+                    Rectangle {
+                        width: sw.height - 8 * ovr.u
+                        height: width
+                        radius: width / 2
+                        y: 4 * ovr.u
+                        x: win.live ? sw.width - width - 4 * ovr.u : 4 * ovr.u
+                        color: win.live ? Theme.bg : Theme.fg
+                        Behavior on x { NumberAnimation { duration: 240; easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
+                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                    }
+                    MouseArea {
+                        id: swArea
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: win.liveToggled()
+                    }
+                }
+            }
+
+            // current monitor
+            Item {
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.verticalCenter: parent.verticalCenter
+                // centered on the screen, but never wider than the free space between the
+                // switch on the left and the key hints on the right
+                width: Math.max(120 * ovr.u, Math.min(1040 * ovr.u,
+                       2 * (Math.min(bottom.width / 2 - leftRow.width, bottom.width / 2 - hintPill.width) - 40 * ovr.u)))
+                height: parent.height
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.top: parent.top
+                    anchors.topMargin: 6 * ovr.u
+                    spacing: 10 * ovr.u
+                    Text {
+                        text: "Monitor"
+                        color: Theme.fg
+                        font { family: Theme.font; pixelSize: Math.round(22 * ovr.u); weight: Font.DemiBold }
+                    }
+                    Text {
+                        text: win.modelData.name
+                        color: Theme.fg
+                        opacity: 0.45
+                        font { family: Theme.font; pixelSize: Math.round(22 * ovr.u) }
+                    }
+                }
+                Divider {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 2 * ovr.u
+                    width: parent.width
+                }
+            }
+
+            // key hints
+            Rectangle {
+                id: hintPill
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                width: hintText.implicitWidth + 36 * ovr.u
+                height: 32 * ovr.u
+                radius: height / 2
+                color: Qt.alpha(Theme.fg, 0.06)
+                border.width: 1
+                border.color: Qt.alpha(Theme.border, 0.4)
+                Text {
+                    id: hintText
+                    anchors.centerIn: parent
+                    text: "arrows/hjkl move \u2022 Enter go \u2022 1-9 jump \u2022 P preview \u2022 Esc close"
+                    color: Theme.fg
+                    opacity: 0.5
+                    font { family: Theme.font; pixelSize: Math.round(14 * ovr.u) }
+                }
+            }
+        }
+
         // The window being carried follows the cursor
-        Rectangle {
-            visible: content.dragWin !== null
+        SoftCard {
+            visible: ovr.dragWin !== null
             z: 100
             width: 190
-            height: 190 / content.aspect
-            x: content.dragX - width / 2
-            y: content.dragY - height / 2
-            radius: 8
-            color: Qt.alpha(Theme.surface, 0.95)
-            border.width: 2
-            border.color: Theme.pop
+            height: 190 / ovr.aspect
+            x: ovr.dragX - width / 2
+            y: ovr.dragY - height / 2
+            radius: 12
+            depth: 1.5
+            edgeColor: Qt.alpha(Theme.pop, 0.9)
 
             Text {
                 anchors.centerIn: parent
                 width: parent.width - 16
                 horizontalAlignment: Text.AlignHCenter
-                text: content.dragWin?.title ?? ""
+                text: ovr.dragWin?.title ?? ""
                 elide: Text.ElideRight
                 color: Theme.fg
                 font { family: Theme.font; pixelSize: Theme.fontSize - 1 }

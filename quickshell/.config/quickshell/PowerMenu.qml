@@ -1,5 +1,4 @@
 import Quickshell
-import Quickshell.Wayland
 import QtQuick
 
 // Power button with a tray.
@@ -7,12 +6,13 @@ import QtQuick
 //   Logout / Reboot / Shutdown  arm on the first click, run on the second (disarms after 3 s),
 //                            so a stray click can't take the session down
 // Keyboard: Up/Down (or J/K) + Enter, or the letter shown at the right of each row. Esc closes.
+// The panel itself is the shared SlidePopup (same look and motion as the clock and media panels).
 Item {
     id: root
     implicitWidth: icon.implicitWidth
     implicitHeight: icon.implicitHeight
 
-    property bool open: false
+    property alias open: popup.open     // the panel's open state
 
     // Highlighted row (hover or keyboard) and the row waiting for its confirming second click.
     property int current: -1
@@ -25,22 +25,11 @@ Item {
         armed = -1
         if (open) {
             current = -1
-            Qt.callLater(() => keys.forceActiveFocus())
         } else {
             disarmTimer.stop()
         }
     }
     Component.onDestruction: if (open) BarVisibility.holdCount -= 1
-
-    readonly property bool vertical: BarState.vertical
-
-    // Horizontal bar: menu hangs under the bar, right-aligned.
-    readonly property int menuTop: (root.QsWindow.window?.height ?? 0) + 10
-    readonly property int menuRight: 12
-    // Vertical bar: menu sits to the right of the bar, bottom-aligned
-    // (+6 = the bar's own left margin, +10 = gap)
-    readonly property int menuLeft: (root.QsWindow.window?.width ?? 0) + 6 + 10
-    readonly property int menuBottom: 6
 
     // Same command as SUPER+M in hyprland.lua: closes everything gracefully through
     // hyprshutdown when it is installed, otherwise exits Hyprland.
@@ -89,7 +78,9 @@ Item {
              : root.open ? Theme.accent
              : Theme.dim
         font { family: Theme.font; pixelSize: Theme.fontSize + 2}
+        scale: iconArea.pressed ? 0.85 : 1
         Behavior on color { ColorAnimation { duration: Theme.animFast } }
+        Behavior on scale { NumberAnimation { duration: Theme.animSnap; easing.type: Easing.OutCubic } }
     }
 
     MouseArea {
@@ -108,15 +99,16 @@ Item {
 
         readonly property bool selected: root.current === idx
         readonly property bool armed: root.armed === idx
-        readonly property color tint: (armed || spec.danger) ? Theme.warn : Theme.fg
+        readonly property color tint: (armed || spec.danger) ? Theme.warn
+                                    : selected ? Theme.fg : Theme.muted
 
         width: parent.width
         height: 32
-        radius: Theme.radiusSmall
-        color: armed ? Qt.alpha(Theme.warn, 0.18)
-             : selected ? Theme.border
-             : "transparent"
+        radius: 10
+        color: armed ? Qt.alpha(Theme.warn, 0.18) : Qt.alpha(Theme.fg, selected ? 0.09 : 0)
+        scale: entryArea.pressed ? 0.97 : 1
         Behavior on color { ColorAnimation { duration: Theme.animFast } }
+        Behavior on scale { NumberAnimation { duration: Theme.animSnap; easing.type: Easing.OutCubic } }
 
         Row {
             anchors.verticalCenter: parent.verticalCenter
@@ -129,6 +121,7 @@ Item {
                 text: entry.spec.glyph
                 color: entry.tint
                 horizontalAlignment: Text.AlignHCenter
+                Behavior on color { ColorAnimation { duration: Theme.animFast } }
                 font { family: Theme.font; pixelSize: Theme.fontSize }
             }
             Text {
@@ -150,6 +143,7 @@ Item {
         }
 
         MouseArea {
+            id: entryArea
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
@@ -158,88 +152,57 @@ Item {
         }
     }
 
-    // Transparent full-screen layer: any click outside the menu closes it
-    PanelWindow {
-        id: overlay
-        visible: root.open
-        screen: root.QsWindow.window?.screen ?? null
-        anchors { top: true; bottom: true; left: true; right: true }
-        color: "transparent"
-        exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Overlay
-        // Exclusive while open so the keyboard shortcuts work without clicking first
-        WlrLayershell.keyboardFocus: root.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    // The panel: shared SlidePopup (soft card, fade + grow out of the button, click outside / Esc closes)
+    SlidePopup {
+        id: popup
+        anchorItem: root
+        barWindow: root.QsWindow.window
+        contentWidth: 178
+        contentHeight: menu.implicitHeight + 2 * padding
+        padding: 8
 
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.open = false
-        }
-
-        Item {
-            id: keys
-            focus: true
-            Keys.onPressed: (event) => {
-                const n = root.actions.length
-                if (event.key === Qt.Key_Escape) {
-                    root.open = false
-                } else if (event.key === Qt.Key_Down || event.key === Qt.Key_J) {
-                    root.current = (root.current + 1) % n
-                } else if (event.key === Qt.Key_Up || event.key === Qt.Key_K) {
-                    root.current = root.current <= 0 ? n - 1 : root.current - 1
-                } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-                           || event.key === Qt.Key_Space) {
-                    if (root.current >= 0) root.trigger(root.current)
-                } else if (event.text !== "") {
-                    const i = root.actions.findIndex(a => a.key.toLowerCase() === event.text.toLowerCase())
-                    if (i >= 0) {
-                        root.current = i
-                        root.trigger(i)
-                    }
+        // everything except Esc (handled by SlidePopup) comes here
+        onKeyPressed: event => {
+            const n = root.actions.length
+            if (event.key === Qt.Key_Down || event.key === Qt.Key_J) {
+                root.current = (root.current + 1) % n
+            } else if (event.key === Qt.Key_Up || event.key === Qt.Key_K) {
+                root.current = root.current <= 0 ? n - 1 : root.current - 1
+            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                       || event.key === Qt.Key_Space) {
+                if (root.current >= 0) root.trigger(root.current)
+            } else if (event.text !== "") {
+                const i = root.actions.findIndex(a => a.key.toLowerCase() === event.text.toLowerCase())
+                if (i >= 0) {
+                    root.current = i
+                    root.trigger(i)
                 }
-                event.accepted = true
             }
         }
 
-        Rectangle {
-            id: menuBox
-            x: root.vertical ? root.menuLeft : parent.width - width - root.menuRight
-            y: root.vertical ? parent.height - height - root.menuBottom : root.menuTop
-            width: 170
-            height: menu.implicitHeight + 16
-            radius: Theme.radius
-            color: Theme.surface
-            border { color: Theme.border; width: 1 }
+        Column {
+            id: menu
+            anchors.fill: parent
+            spacing: 2
 
-            // Swallows clicks on the gaps between entries
-            MouseArea { anchors.fill: parent }
+            Repeater {
+                model: root.actions
+                delegate: Column {
+                    required property int index
+                    required property var modelData
+                    width: menu.width
 
-            Column {
-                id: menu
-                anchors.fill: parent
-                anchors.margins: 8
-                spacing: 2
-
-                Repeater {
-                    model: root.actions
-                    delegate: Column {
-                        required property int index
-                        required property var modelData
-                        width: menu.width
-
-                        // divider above the session-ending group
-                        Item {
-                            visible: modelData.sep
-                            width: parent.width
-                            height: visible ? 9 : 0
-                            Rectangle {
-                                anchors.centerIn: parent
-                                width: parent.width - 12
-                                height: 1
-                                color: Theme.border
-                            }
+                    // divider above the session-ending group
+                    Item {
+                        visible: modelData.sep
+                        width: parent.width
+                        height: visible ? 9 : 0
+                        Divider {
+                            anchors.centerIn: parent
+                            width: parent.width - 12
                         }
-                        Entry { idx: index; spec: modelData }
                     }
+                    Entry { idx: index; spec: modelData }
                 }
             }
         }

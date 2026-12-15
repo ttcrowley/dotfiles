@@ -1,0 +1,1 @@
+/home/crowley/.config/quickshell/Divider.qml
