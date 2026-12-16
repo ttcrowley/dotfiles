@@ -289,7 +289,7 @@ hl.config({
         kb_options = "",
         kb_rules   = "",
 
-        follow_mouse = 1,
+        follow_mouse = 0,
 
         sensitivity = 0, -- -1.0 - 1.0, 0 means no modification.
 
@@ -378,6 +378,10 @@ hl.bind(mainMod .. " + F10", hl.dsp.exec_cmd("pactl set-sink-mute " .. sink .. "
 -- HorizontalxVertical Bar
 hl.bind(mainMod .. " + SHIFT + h", hl.dsp.exec_cmd("qs ipc call bar toggle"))
 hl.bind(mainMod .. " + Tab", hl.dsp.exec_cmd("qs ipc call overview toggle"))
+
+-- Power Menu call
+hl.bind(mainMod .. "+ p", hl.dsp.exec_cmd("qs ipc call powermenu toggle"))
+
 
 -- scrolling Layout Binds
 hl.bind(mainMod .. "+ left", hl.dsp.layout("focus l"))

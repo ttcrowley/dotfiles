@@ -21,6 +21,10 @@ ShellRoot {
     dnd: PomodoroBridge.focusing
 }
 
+    // Floating power + notifications bar on the right edge (hover to reveal;
+    // qs ipc call powermenu toggle pins it open)
+    PowerMenu {}
+
     // Volume / microphone on-screen display (bottom center of the focused monitor)
     VolumeOsd {}
 

@@ -488,6 +488,8 @@ command: ["sh", "-c",
         contentWidth: root.panelWidth
         contentHeight: Math.max(240, Math.min(root.panelHeight, historyPopup.screenH - 80))
         padding: 12
+        dockRight: true
+        rightInset: 152     // PowerMenu: edgeGap 10 + cardWidth 132 + 10
 
         // NotifState.historyOpen is the source of truth (bell, IPC); the popup can also close
         // itself (click outside, Esc), so mirror that back.

@@ -24,6 +24,10 @@ PanelWindow {
     property Item anchorItem: null
     property var barWindow: null
     property bool open: false
+    // Dock beside the right-edge power sidebar instead of under the bar: the card sits
+    // `rightInset` px from the right screen edge, vertically centered, growing out of its right side.
+    property bool dockRight: false
+    property int rightInset: 0
     property int contentWidth: 260
     property int contentHeight: 256
     // Height of the visible card. Defaults to contentHeight; a popup can animate it
@@ -100,10 +104,14 @@ PanelWindow {
 
         // Horizontal bar: just below it, centered on the widget. Vertical bar: just to its
         // right, centered on the widget. Always at least 12px from the screen edges.
-        x: popup.vertical
+        x: popup.dockRight
+            ? popup.screenW - width - popup.rightInset
+            : popup.vertical
             ? (popup.barWindow?.width ?? 40) + 16
             : Math.max(12, Math.min(popup.anchorX - width / 2, popup.screenW - width - 12))
-        y: popup.vertical
+        y: popup.dockRight
+            ? Math.max(12, (popup.screenH - height) / 2)
+            : popup.vertical
             ? Math.max(12, Math.min(popup.anchorY - height / 2, popup.screenH - height - 12))
             : (popup.barWindow?.height ?? 34) + 10
 
@@ -122,8 +130,9 @@ PanelWindow {
         transform: Scale {
             xScale: card.grow
             yScale: card.grow
-            origin.x: popup.vertical ? 0 : Math.max(0, Math.min(card.width, popup.anchorX - card.x))
-            origin.y: popup.vertical ? Math.max(0, Math.min(card.height, popup.anchorY - card.y)) : 0
+            origin.x: popup.dockRight ? card.width : popup.vertical ? 0 : Math.max(0, Math.min(card.width, popup.anchorX - card.x))
+            origin.y: popup.dockRight ? card.height / 2
+                : popup.vertical ? Math.max(0, Math.min(card.height, popup.anchorY - card.y)) : 0
         }
 
         // Swallows clicks on the card itself

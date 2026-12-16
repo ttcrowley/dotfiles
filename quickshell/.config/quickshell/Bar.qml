@@ -77,26 +77,39 @@ PanelWindow {
 
             ArchLogo {}
             Workspaces {}
-            ActiveWindow {}   // hidden in vertical mode (too wide)
         }
 
-        // ── Center ──
-        Clock {
-            id: clock
-            x: (parent.width - width) / 2
-            y: (parent.height - height) / 2
-        }
+               // ── Center: clock + media in one container, centered as a unit ──
+        Item {
+            id: centerGroup
+            readonly property real gap: 12
 
+            width: bar.vertical ? Math.max(clock.width, media.visible ? media.width : 0)
+                                : (media.visible ? media.width + gap : 0) + clock.width
+            height: bar.vertical ? clock.height + (media.visible ? gap + media.height : 0)
+                                 : Math.max(clock.height, media.height)
 
-        // Now playing (MPRIS): left of the clock (horizontal) / below the clock (vertical)
-        MediaWidget {
-            x: bar.vertical ? (parent.width - width) / 2 : clock.x - width - 12
-            y: bar.vertical ? clock.y + clock.height + 12 : (parent.height - height) / 2
+            x: Math.round((parent.width - width) / 2)
+            y: Math.round((parent.height - height) / 2)
+            Behavior on x { NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic } }
 
-            // Horizontal only: hide while the clock shows the date so they never overlap
-            opacity: (!bar.vertical && clock.hovered) ? 0 : 1
-            enabled: bar.vertical || !clock.hovered
-            Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
+            MediaWidget {
+                id: media
+                x: bar.vertical ? (parent.width - width) / 2 : 0
+                y: bar.vertical ? clock.height + centerGroup.gap : (parent.height - height) / 2
+
+                // Horizontal only: hide while the clock shows the date
+                opacity: (!bar.vertical && clock.hovered) ? 0 : 1
+                enabled: bar.vertical || !clock.hovered
+                Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
+            }
+
+            Clock {
+                id: clock
+                x: bar.vertical ? (parent.width - width) / 2
+                                : (media.visible ? media.width + centerGroup.gap : 0)
+                y: bar.vertical ? 0 : (parent.height - height) / 2
+            }
         }
 
         // ── End: bottom (vertical) / right (horizontal) ──
@@ -107,13 +120,11 @@ PanelWindow {
             y: bar.vertical ? parent.height - height - 12 : (parent.height - height) / 2
 
 	    PolkitPrompt {}
-	    Tray {}
 	    Stats {}
             Volume {}
             Network {}
+            Tray {}           // the tray pill: bottom of the vertical bar, right above QuickSettings
             QuickSettings {}
-            NotificationBell {}
-            PowerMenu {}
         }
     }
 }
