@@ -12,6 +12,7 @@ import QtQuick
 //   click a card        -> switch to that workspace
 //   1-9                 -> jump to workspace N     Esc / Tab / click outside -> close
 //   arrows / hjkl       -> move the selection       Enter -> go       P -> live preview on/off
+//   right-click a card / A -> pin apps to that workspace (their new windows always open there)
 Scope {
     id: root
 
@@ -21,6 +22,9 @@ Scope {
         Hyprland.refreshWorkspaces()
         Hyprland.refreshToplevels()
     }
+
+    // Apps pinned to workspaces (saved to disk, enforced on every new window)
+    WorkspaceRules { id: wsRules }
 
     // Hyprland only keeps its window list filled while something observes it
     Instantiator {
@@ -42,6 +46,7 @@ Scope {
         OverviewView {
             open: root.open
             live: root.live
+            rules: wsRules
             onCloseRequested: root.open = false
             onLiveToggled: root.live = !root.live
         }

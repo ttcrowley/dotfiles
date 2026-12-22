@@ -22,11 +22,15 @@ PanelWindow {
     property bool live: false           // live thumbnails (true) or app icons (false); owned by Overview.qml
     signal closeRequested()
     signal liveToggled()
+    required property var rules         // WorkspaceRules, owned by Overview.qml
 
     screen: modelData
 
     // keyboard: start on the workspace you are on, with the slider already there
-    onOpenChanged: if (open) { ovr.sel = ovr.activeIndex(); ovr.lastPtr = null }
+    onOpenChanged: {
+        if (open) { ovr.sel = ovr.activeIndex(); ovr.lastPtr = null }
+        else ovr.pinOpen = false
+    }
 
     readonly property bool onFocusedScreen:
         Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name === modelData.name : true
@@ -169,6 +173,84 @@ PanelWindow {
             return Quickshell.iconPath(e?.icon ?? cls.toLowerCase(), true)
         }
 
+        // ── Pin panel: apps that always open on a workspace ─────────────────
+        property bool pinOpen: false
+        property string pinMode: "pins"     // "pins" (the pinned apps) | "add" (the app picker)
+        property var pinEntry: null         // the workspace entry the panel is for
+        property real pinCx: 0              // center of its card: the panel grows from there
+        property real pinCy: 0
+        property string pinQuery: ""
+        property string pinHover: ""        // name of the tile under the mouse (caption)
+
+        function iconForClass(cls) {
+            if (!cls) return ""
+            const e = DesktopEntries.heuristicLookup(cls)
+            return Quickshell.iconPath(e?.icon ?? cls.toLowerCase(), true)
+        }
+        function nameForClass(cls) {
+            return DesktopEntries.heuristicLookup(cls)?.name ?? cls
+        }
+
+        function openPins(slot) {
+            const p = slot.mapToItem(ovr, slot.width / 2, slot.height / 2)
+            pinEntry = slot.entry
+            pinCx = p.x
+            pinCy = p.y
+            sel = slot.index
+            pinMode = "pins"
+            pinQuery = ""
+            pinHover = ""
+            pinOpen = true
+        }
+        function closePins() {
+            pinOpen = false
+            ovr.forceActiveFocus()
+        }
+
+        // Candidates for the picker: apps with a window open right now first (their class is
+        // exactly what Hyprland reports), then every installed app. Filtered by the search.
+        function pickerItems(query) {
+            const q = query.trim().toLowerCase()
+            const out = []
+            const seenCls = {}
+            const seenId = {}
+            for (const t of Array.from(Hyprland.toplevels.values)) {
+                const cls = t.lastIpcObject?.class || t.wayland?.appId || ""
+                if (cls === "" || seenCls[cls.toLowerCase()]) continue
+                seenCls[cls.toLowerCase()] = true
+                const e = DesktopEntries.heuristicLookup(cls)
+                if (e) seenId[e.id] = true
+                out.push({ cls: cls, name: e?.name ?? cls, icon: iconForClass(cls), open: true })
+            }
+            for (const e of Array.from(DesktopEntries.applications.values)) {
+                if (e.noDisplay || seenId[e.id]) continue
+                const cls = e.startupClass || e.id
+                if (seenCls[cls.toLowerCase()]) continue
+                seenCls[cls.toLowerCase()] = true
+                const own = e.icon ? Quickshell.iconPath(e.icon, true) : ""
+                out.push({ cls: cls, name: e.name, icon: own || iconForClass(cls), open: false })
+            }
+            const list = q === "" ? out : out.filter(x =>
+                x.name.toLowerCase().indexOf(q) !== -1 || x.cls.toLowerCase().indexOf(q) !== -1)
+            list.sort((a, b) => (a.open !== b.open) ? (a.open ? -1 : 1) : a.name.localeCompare(b.name))
+            // escape hatch: pin whatever class was typed (see it with: hyprctl clients | grep class)
+            const raw = query.trim()
+            if (raw !== "" && !list.some(x => x.cls.toLowerCase() === q))
+                list.push({ cls: raw, name: "Use \"" + raw + "\" as window class", icon: iconForClass(raw), open: false, custom: true })
+            return list
+        }
+
+        // Picking an app pins it here, or unpins it if it already is; then back to the tiles
+        function pinPick(item) {
+            if (!pinEntry) return
+            const lc = item.cls.toLowerCase()
+            const here = win.rules.classesFor(pinEntry.key).some(c => c.toLowerCase() === lc)
+            if (here) win.rules.remove(pinEntry.key, item.cls)
+            else win.rules.add(pinEntry.key, item.cls)
+            pinMode = "pins"
+            ovr.forceActiveFocus()
+        }
+
         // ── Actions ─────────────────────────────────────────────────────────
         function hexAddress(t) {
             return t.address.startsWith("0x") ? t.address : "0x" + t.address
@@ -260,6 +342,14 @@ PanelWindow {
 
         Keys.onPressed: (event) => {
             const k = event.key
+            if (pinOpen) {      // the pin panel owns the keyboard (the search box handles its own keys)
+                if (k === Qt.Key_Escape) {
+                    if (pinMode === "add") { pinMode = "pins"; ovr.forceActiveFocus() }
+                    else closePins()
+                }
+                event.accepted = true
+                return
+            }
             if (k === Qt.Key_Escape || k === Qt.Key_Tab) {
                 win.closeRequested()
             } else if (k >= Qt.Key_1 && k <= Qt.Key_9) {
@@ -279,6 +369,9 @@ PanelWindow {
                 sel = Math.max(0, n - 1)
             } else if (k === Qt.Key_P) {
                 win.liveToggled()
+            } else if (k === Qt.Key_A) {
+                const c = cards.itemAt(Math.min(sel, n - 1))
+                if (c) openPins(c)
             } else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
                 const e = entries[Math.min(sel, n - 1)]
                 if (e) gotoEntry(e)
@@ -433,9 +526,13 @@ PanelWindow {
                         id: cardArea
                         anchors.fill: parent
                         hoverEnabled: true
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
                         cursorShape: Qt.PointingHandCursor
                         onPositionChanged: mouse => { if (ovr.pointerMoved(cardArea, mouse.x, mouse.y)) ovr.sel = slot.index }
-                        onClicked: ovr.gotoEntry(slot.entry)
+                        onClicked: mouse => {
+                            if (mouse.button === Qt.RightButton) ovr.openPins(slot)
+                            else ovr.gotoEntry(slot.entry)
+                        }
                     }
 
                     // empty workspace: its number, big and quiet
@@ -640,6 +737,54 @@ PanelWindow {
                         }
                     }
 
+                    // pinned apps: a small chip with their icons (right-click the card to edit them)
+                    Rectangle {
+                        id: pinChip
+                        readonly property var cls: win.rules.classesFor(slot.entry.key)
+                        anchors { right: parent.right; bottom: parent.bottom
+                                  rightMargin: 16 * ovr.u; bottomMargin: 16 * ovr.u }
+                        height: 26 * ovr.u
+                        width: chipRow.width + 18 * ovr.u
+                        radius: height / 2
+                        color: Qt.alpha(Theme.bg, 0.72)
+                        border.width: 1
+                        border.color: Qt.alpha(Theme.border, 0.6)
+                        opacity: cls.length > 0 ? 1 : 0
+                        visible: opacity > 0.01
+                        Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
+
+                        Row {
+                            id: chipRow
+                            anchors.centerIn: parent
+                            spacing: 5 * ovr.u
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "\uf08d"
+                                color: Theme.dim
+                                font { family: Theme.font; pixelSize: Math.round(11 * ovr.u) }
+                            }
+                            Repeater {
+                                model: Math.min(3, pinChip.cls.length)
+                                delegate: Image {
+                                    required property int index
+                                    width: 16 * ovr.u
+                                    height: width
+                                    asynchronous: true
+                                    fillMode: Image.PreserveAspectFit
+                                    sourceSize: Qt.size(48, 48)
+                                    source: ovr.iconForClass(pinChip.cls[index])
+                                }
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: pinChip.cls.length > 3
+                                text: "+" + (pinChip.cls.length - 3)
+                                color: Theme.muted
+                                font { family: Theme.font; pixelSize: Math.round(12 * ovr.u); bold: true }
+                            }
+                        }
+                    }
+
                     // workspace number: a small pill on the corner of the first window
                     // (empty workspaces show their number big, in the middle)
                     Rectangle {
@@ -765,13 +910,498 @@ PanelWindow {
                 Text {
                     id: hintText
                     anchors.centerIn: parent
-                    text: "arrows/hjkl move \u2022 Enter go \u2022 1-9 jump \u2022 P preview \u2022 Esc close"
+                    text: "arrows/hjkl move \u2022 Enter go \u2022 1-9 jump \u2022 P preview \u2022 A pin apps \u2022 Esc close"
                     color: Theme.fg
                     opacity: 0.5
                     font { family: Theme.font; pixelSize: Math.round(14 * ovr.u) }
                 }
             }
         }
+
+        // ── Pin panel: right-click a card (or A) to pin apps to that workspace ──
+        // Click outside closes it. Two pages in one card: the pinned tiles, and the app picker.
+        MouseArea {
+            anchors.fill: parent
+            z: 150
+            enabled: ovr.pinOpen
+            acceptedButtons: Qt.AllButtons
+            onClicked: ovr.closePins()
+            onWheel: wheel => wheel.accepted = true
+        }
+
+        Item {
+            id: pin
+            z: 200
+
+            readonly property bool shown: ovr.pinOpen
+            readonly property bool addMode: ovr.pinMode === "add"
+            readonly property var classes: ovr.pinEntry ? win.rules.classesFor(ovr.pinEntry.key) : []
+
+            readonly property real pad: 20 * ovr.u
+            readonly property real ts: 60 * ovr.u               // tile size
+            readonly property real sp: 10 * ovr.u
+            readonly property int cols: Math.max(1, Math.floor((width - 2 * pad + sp) / (ts + sp)))
+            readonly property int rows: Math.max(1, Math.ceil((classes.length + 1) / cols))
+            readonly property real pinsH: pad + 34 * ovr.u + 14 * ovr.u + rows * ts + (rows - 1) * sp
+                                          + 14 * ovr.u + 18 * ovr.u + pad
+            readonly property real addH: 456 * ovr.u
+
+            width: 372 * ovr.u
+            height: addMode ? addH : pinsH
+            Behavior on height { NumberAnimation { duration: Theme.animMed; easing.type: Easing.OutCubic } }
+
+            // centered on its card, kept on screen
+            x: Math.max(24 * ovr.u, Math.min(ovr.width - width - 24 * ovr.u, ovr.pinCx - width / 2))
+            y: Math.max(24 * ovr.u, Math.min(ovr.height - height - 24 * ovr.u, ovr.pinCy - height / 2))
+
+            // open: fade (animMed) + grow from the card (animSlow, OutBack); close: faster, no overshoot
+            property real fade: shown ? 1 : 0
+            Behavior on fade { NumberAnimation { duration: Theme.animMed; easing.type: Easing.OutCubic } }
+            property real grow: shown ? 1 : 0
+            Behavior on grow {
+                NumberAnimation {
+                    duration: pin.shown ? Theme.animSlow : Theme.animMed
+                    easing.type: pin.shown ? Easing.OutBack : Easing.OutCubic
+                    easing.overshoot: 0.8
+                }
+            }
+            opacity: fade
+            visible: fade > 0.01 || shown
+            transform: Scale {
+                origin.x: ovr.pinCx - pin.x
+                origin.y: ovr.pinCy - pin.y
+                xScale: 0.94 + 0.06 * pin.grow
+                yScale: 0.94 + 0.06 * pin.grow
+            }
+
+            // swallow clicks on the panel itself (the scrim behind would close it)
+            MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
+
+            SoftCard {
+                id: pinCard
+                anchors.fill: parent
+                radius: (Theme.radius + 6) * ovr.u
+                depth: 1.4
+
+                // ── Page 1: the pinned apps + an add tile ───────────────────
+                Item {
+                    id: pinsPage
+                    anchors.fill: parent
+                    opacity: pin.addMode ? 0 : 1
+                    visible: opacity > 0.01
+                    enabled: !pin.addMode
+                    Behavior on opacity { NumberAnimation { duration: Theme.animMed; easing.type: Easing.OutCubic } }
+
+                    Row {
+                        x: pin.pad
+                        y: pin.pad
+                        height: 34 * ovr.u
+                        spacing: 10 * ovr.u
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "\uf08d"
+                            color: Theme.dim
+                            font { family: Theme.font; pixelSize: Math.round(16 * ovr.u) }
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Pinned to workspace"
+                            color: Theme.fg
+                            font { family: Theme.font; pixelSize: Math.round(18 * ovr.u); weight: Font.Medium }
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: ovr.pinEntry ? ovr.pinEntry.label : ""
+                            color: Theme.pop
+                            font { family: Theme.font; pixelSize: Math.round(18 * ovr.u); weight: Font.Bold }
+                        }
+                    }
+
+                    Flow {
+                        x: pin.pad
+                        y: pin.pad + 34 * ovr.u + 14 * ovr.u
+                        width: pin.width - 2 * pin.pad
+                        spacing: pin.sp
+                        move: Transition { NumberAnimation { properties: "x,y"; duration: Theme.animMed; easing.type: Easing.OutCubic } }
+
+                        Repeater {
+                            model: ScriptModel { values: pin.classes }
+
+                            delegate: Item {
+                                id: tile
+                                required property var modelData             // window class
+                                readonly property string appName: ovr.nameForClass(modelData)
+                                width: pin.ts
+                                height: pin.ts
+
+                                // tiny pop when it appears
+                                property real born: 0
+                                Component.onCompleted: born = 1
+                                Behavior on born { NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: 2.5 } }
+                                scale: 0.6 + 0.4 * born
+                                opacity: Math.min(1, born * 2)
+
+                                function unpin() {
+                                    ovr.pinHover = ""
+                                    win.rules.remove(ovr.pinEntry.key, modelData)
+                                }
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: 14 * ovr.u
+                                    color: Qt.alpha(Theme.fg, tileArea.containsMouse ? 0.09 : 0.04)
+                                    border.width: 1
+                                    border.color: Qt.alpha(Theme.border, tileArea.containsMouse ? 0.9 : 0.45)
+                                    scale: tileArea.pressed ? 0.95 : 1
+                                    Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                                    Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+                                    Behavior on scale { NumberAnimation { duration: Theme.animSnap; easing.type: Easing.OutCubic } }
+
+                                    Image {
+                                        id: tileIcon
+                                        anchors.centerIn: parent
+                                        width: 34 * ovr.u
+                                        height: width
+                                        visible: status === Image.Ready
+                                        asynchronous: true
+                                        fillMode: Image.PreserveAspectFit
+                                        sourceSize: Qt.size(96, 96)
+                                        source: ovr.iconForClass(tile.modelData)
+                                    }
+                                    Text {
+                                        anchors.centerIn: parent
+                                        visible: tileIcon.status !== Image.Ready
+                                        text: "\uf2d0"
+                                        color: Theme.dim
+                                        font { family: Theme.font; pixelSize: Math.round(24 * ovr.u) }
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: tileArea
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                    cursorShape: Qt.PointingHandCursor
+                                    onContainsMouseChanged: {
+                                        if (containsMouse) ovr.pinHover = tile.appName
+                                        else if (ovr.pinHover === tile.appName) ovr.pinHover = ""
+                                    }
+                                    onClicked: mouse => { if (mouse.button === Qt.RightButton) tile.unpin() }
+                                }
+
+                                // unpin badge while hovering (after the MouseArea so it takes the click)
+                                Rectangle {
+                                    readonly property bool shown: tileArea.containsMouse || rmArea.containsMouse
+                                    x: parent.width - width * 0.7
+                                    y: -height * 0.3
+                                    width: 20 * ovr.u
+                                    height: width
+                                    radius: width / 2
+                                    color: rmArea.containsMouse ? Qt.alpha(Theme.warn, 0.92) : Qt.alpha(Theme.bg, 0.9)
+                                    border.width: 1
+                                    border.color: Qt.alpha(Theme.border, 0.7)
+                                    opacity: shown ? 1 : 0
+                                    scale: rmArea.pressed ? 0.85 : (shown ? 1 : 0.6)
+                                    visible: opacity > 0.01
+                                    Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
+                                    Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                                    Behavior on scale { NumberAnimation { duration: 180; easing.type: Easing.OutBack; easing.overshoot: 2.5 } }
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: "\uf00d"
+                                        color: rmArea.containsMouse ? Theme.bg : Theme.muted
+                                        font { family: Theme.font; pixelSize: Math.round(9 * ovr.u) }
+                                    }
+                                    MouseArea {
+                                        id: rmArea
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: tile.unpin()
+                                    }
+                                }
+                            }
+                        }
+
+                        // the add tile
+                        Item {
+                            width: pin.ts
+                            height: pin.ts
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: 14 * ovr.u
+                                color: Qt.alpha(Theme.fg, addArea.containsMouse ? 0.08 : 0.02)
+                                border.width: 1
+                                border.color: Qt.alpha(Theme.border, addArea.containsMouse ? 0.9 : 0.35)
+                                scale: addArea.pressed ? 0.95 : 1
+                                Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                                Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+                                Behavior on scale { NumberAnimation { duration: Theme.animSnap; easing.type: Easing.OutCubic } }
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "\uf067"
+                                    color: addArea.containsMouse ? Theme.fg : Theme.dim
+                                    Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                                    font { family: Theme.font; pixelSize: Math.round(20 * ovr.u) }
+                                }
+                            }
+                            MouseArea {
+                                id: addArea
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onContainsMouseChanged: {
+                                    if (containsMouse) ovr.pinHover = "Add an app"
+                                    else if (ovr.pinHover === "Add an app") ovr.pinHover = ""
+                                }
+                                onClicked: ovr.pinMode = "add"
+                            }
+                        }
+                    }
+
+                    // caption: the hovered app, or a hint
+                    Text {
+                        anchors { left: parent.left; right: parent.right; bottom: parent.bottom
+                                  leftMargin: pin.pad; rightMargin: pin.pad; bottomMargin: pin.pad }
+                        elide: Text.ElideRight
+                        text: ovr.pinHover !== "" ? ovr.pinHover
+                              : (pin.classes.length === 0 ? "New windows of pinned apps open here"
+                                                          : "Right-click or \u00d7 to unpin")
+                        color: Theme.fg
+                        opacity: 0.5
+                        font { family: Theme.font; pixelSize: Math.round(13 * ovr.u) }
+                    }
+                }
+
+                // ── Page 2: the app picker ──────────────────────────────────
+                Item {
+                    id: addPage
+                    anchors.fill: parent
+                    clip: true
+                    opacity: pin.addMode ? 1 : 0
+                    visible: pin.addMode || opacity > 0.01
+                    enabled: pin.addMode
+                    Behavior on opacity { NumberAnimation { duration: Theme.animMed; easing.type: Easing.OutCubic } }
+
+                    Connections {
+                        target: ovr
+                        function onPinModeChanged() {
+                            if (ovr.pinMode === "add") {
+                                search.text = ""
+                                Qt.callLater(() => search.forceActiveFocus())
+                            }
+                        }
+                    }
+
+                    // header: back | Add app | workspace
+                    Item {
+                        id: addHead
+                        x: pin.pad
+                        y: pin.pad
+                        width: pin.width - 2 * pin.pad
+                        height: 34 * ovr.u
+
+                        Rectangle {
+                            id: backBtn
+                            width: 30 * ovr.u
+                            height: width
+                            radius: width / 2
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: Qt.alpha(Theme.fg, backArea.containsMouse ? 0.10 : 0.04)
+                            border.width: 1
+                            border.color: Qt.alpha(Theme.border, backArea.containsMouse ? 0.9 : 0.4)
+                            scale: backArea.pressed ? 0.9 : 1
+                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                            Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+                            Behavior on scale { NumberAnimation { duration: Theme.animSnap; easing.type: Easing.OutCubic } }
+                            Text {
+                                anchors.centerIn: parent
+                                text: "\uf053"
+                                color: backArea.containsMouse ? Theme.fg : Theme.dim
+                                Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                                font { family: Theme.font; pixelSize: Math.round(11 * ovr.u) }
+                            }
+                            MouseArea {
+                                id: backArea
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: { ovr.pinMode = "pins"; ovr.forceActiveFocus() }
+                            }
+                        }
+                        Text {
+                            x: backBtn.width + 12 * ovr.u
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Add app"
+                            color: Theme.fg
+                            font { family: Theme.font; pixelSize: Math.round(18 * ovr.u); weight: Font.Medium }
+                        }
+                        Text {
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Workspace " + (ovr.pinEntry ? ovr.pinEntry.label : "")
+                            color: Theme.dim
+                            font { family: Theme.font; pixelSize: Math.round(14 * ovr.u) }
+                        }
+                    }
+
+                    // search field
+                    Rectangle {
+                        id: searchBox
+                        x: pin.pad
+                        y: pin.pad + 34 * ovr.u + 12 * ovr.u
+                        width: pin.width - 2 * pin.pad
+                        height: 38 * ovr.u
+                        radius: height / 2
+                        color: Theme.trough
+                        border.width: 1
+                        border.color: Qt.alpha(search.activeFocus ? Theme.pop : Theme.border, search.activeFocus ? 0.8 : 0.4)
+                        Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+
+                        Text {
+                            id: searchGlyph
+                            x: 16 * ovr.u
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "\uf002"
+                            color: Theme.dim
+                            font { family: Theme.font; pixelSize: Math.round(14 * ovr.u) }
+                        }
+                        TextInput {
+                            id: search
+                            anchors { left: searchGlyph.right; right: parent.right
+                                      leftMargin: 10 * ovr.u; rightMargin: 16 * ovr.u
+                                      verticalCenter: parent.verticalCenter }
+                            clip: true
+                            color: Theme.fg
+                            selectionColor: Theme.pop
+                            selectedTextColor: Theme.bg
+                            font { family: Theme.font; pixelSize: Math.round(15 * ovr.u) }
+                            onTextChanged: { ovr.pinQuery = text; list.currentIndex = 0 }
+
+                            Keys.onEscapePressed: { ovr.pinMode = "pins"; ovr.forceActiveFocus() }
+                            Keys.onDownPressed: list.currentIndex = Math.min(list.count - 1, list.currentIndex + 1)
+                            Keys.onUpPressed: list.currentIndex = Math.max(0, list.currentIndex - 1)
+                            Keys.onReturnPressed: pickCurrent()
+                            Keys.onEnterPressed: pickCurrent()
+                            function pickCurrent() {
+                                const it = list.currentItem
+                                if (it) ovr.pinPick(it.modelData)
+                            }
+
+                            Text {
+                                visible: search.text === ""
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Search apps"
+                                color: Theme.dim
+                                font: search.font
+                            }
+                        }
+                    }
+
+                    // results: one highlight glides between the rows
+                    ListView {
+                        id: list
+                        x: pin.pad
+                        y: searchBox.y + searchBox.height + 10 * ovr.u
+                        width: pin.width - 2 * pin.pad
+                        height: pin.addH - y - pin.pad
+                        clip: true
+                        spacing: 2 * ovr.u
+                        boundsBehavior: Flickable.StopAtBounds
+                        currentIndex: 0
+                        highlightMoveDuration: 150
+                        highlightMoveVelocity: -1
+
+                        model: ScriptModel {
+                            values: (pin.addMode && ovr.pinOpen) ? ovr.pickerItems(ovr.pinQuery) : []
+                            objectProp: "cls"
+                        }
+                        highlight: Rectangle {
+                            radius: 12 * ovr.u
+                            color: Qt.alpha(Theme.fg, 0.09)
+                        }
+
+                        delegate: Item {
+                            id: row
+                            required property var modelData     // { cls, name, icon, open }
+                            required property int index
+                            readonly property bool here:
+                                pin.classes.some(c => c.toLowerCase() === modelData.cls.toLowerCase())
+                            readonly property string elsewhere: {
+                                const k = win.rules.workspaceOf(modelData.cls)
+                                return (k !== "" && !here) ? k.replace("special:", "") : ""
+                            }
+                            width: list.width
+                            height: 46 * ovr.u
+
+                            Image {
+                                id: rowIcon
+                                x: 12 * ovr.u
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 28 * ovr.u
+                                height: width
+                                visible: status === Image.Ready
+                                asynchronous: true
+                                fillMode: Image.PreserveAspectFit
+                                sourceSize: Qt.size(84, 84)
+                                source: row.modelData.icon
+                            }
+                            Text {
+                                x: 12 * ovr.u
+                                width: rowIcon.width
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: rowIcon.status !== Image.Ready
+                                horizontalAlignment: Text.AlignHCenter
+                                text: "\uf2d0"
+                                color: Theme.dim
+                                font { family: Theme.font; pixelSize: Math.round(20 * ovr.u) }
+                            }
+                            Text {
+                                anchors { left: rowIcon.right; right: stateText.left
+                                          leftMargin: 12 * ovr.u; rightMargin: 8 * ovr.u
+                                          verticalCenter: parent.verticalCenter }
+                                text: row.modelData.name
+                                elide: Text.ElideRight
+                                color: list.currentIndex === row.index ? Theme.fg : Theme.muted
+                                Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                                font { family: Theme.font; pixelSize: Math.round(15 * ovr.u) }
+                            }
+                            Text {
+                                id: stateText
+                                anchors { right: parent.right; rightMargin: 14 * ovr.u; verticalCenter: parent.verticalCenter }
+                                text: row.here ? "\uf00c"
+                                      : row.elsewhere !== "" ? "on " + row.elsewhere
+                                      : row.modelData.custom ? "class"
+                                      : row.modelData.open ? "open" : ""
+                                color: row.here ? Theme.fg : Theme.dim
+                                font { family: Theme.font; pixelSize: Math.round(row.here ? 14 : 12) * ovr.u }
+                            }
+
+                            MouseArea {
+                                id: rowArea
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onPositionChanged: mouse => {
+                                    if (ovr.pointerMoved(rowArea, mouse.x, mouse.y)) list.currentIndex = row.index
+                                }
+                                onClicked: ovr.pinPick(row.modelData)
+                            }
+                        }
+
+                        Text {
+                            anchors.centerIn: parent
+                            visible: list.count === 0
+                            text: "No apps found"
+                            color: Theme.dim
+                            font { family: Theme.font; pixelSize: Math.round(14 * ovr.u) }
+                        }
+                    }
+                }
+            }
+        }
+
 
         // The window being carried follows the cursor
         SoftCard {
