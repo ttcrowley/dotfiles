@@ -15,7 +15,6 @@ cliphist
 cmake
 deepfilternet-cli
 deepfilternet-ladspa
-discord
 easyeffects
 efibootmgr
 electron
@@ -59,7 +58,6 @@ lib32-libpulse
 libadwaita
 libayatana-appindicator
 libpulse
-libreoffice-still
 linux
 linux-firmware
 linux-headers
